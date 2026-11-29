@@ -12,6 +12,7 @@ object. Missing entries fall back to the defaults below.
 from __future__ import annotations
 
 import copy
+import warnings
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from pathlib import Path
 from typing import Any
@@ -67,6 +68,10 @@ class TurbineConfig:
     thrust_direction_factor: float = 1.0 # 1: rotor force along the rotor axis; <1: turned towards the wind
     side_force_coeff: float = 0.0        # one-sided in-plane rotor force / thrust (left of the rotor axis)
     side_force_wake_coeff: float = 0.0   # extra side force / thrust per unit wake deficit (1 - U_inc/U_inf)
+    # axial_induction model only: mechanical (aerodynamic) power limit, W. Above it the
+    # induction factor is lowered until P = rated_power (region 3). None: no limit (MATLAB).
+    # (three_input gets region 3 from the baseline controller instead.)
+    rated_power: float | None = None
 
 
 @dataclass
@@ -235,12 +240,24 @@ def _update_dataclass(obj, values: dict, prefix: str = ""):
 
 
 PROFILE_DIR = Path(__file__).parent / "data" / "profiles"
-DEFAULT_PROFILE = "tuned"
-PROFILES = ("original", "tuned")
+DEFAULT_PROFILE = "tuned_ti"
+PROFILES = ("original", "tuned_ti", "tuned_ai")
+PROFILE_ALIASES = {"tuned": "tuned_ti"}          # old name -> current name (deprecated)
+PROFILE_MODEL = {"tuned_ti": "three_input", "tuned_ai": "axial_induction"}
+
+
+def resolve_profile(name: str) -> str:
+    """Current profile name (maps the deprecated ``"tuned"`` to ``"tuned_ti"``)."""
+    if name in PROFILE_ALIASES:
+        new = PROFILE_ALIASES[name]
+        warnings.warn(f"Profile '{name}' was renamed to '{new}'", DeprecationWarning, stacklevel=3)
+        return new
+    return name
 
 
 def profile_values(name: str) -> dict:
     """Parameter overrides of a named profile (``original`` = the dataclass defaults)."""
+    name = PROFILE_ALIASES.get(name, name)
     if name not in PROFILES:
         raise ValueError(f"Unknown profile '{name}', choose from {PROFILES}")
     path = PROFILE_DIR / f"{name}.yaml"
@@ -256,15 +273,16 @@ def profile_values(name: str) -> dict:
 def load_config(source: Any = None, profile: str | None = None, **overrides) -> Config:
     """Build a ``Config`` from a YAML path, a dict, or an existing ``Config``.
 
-    Values are layered: profile (``"tuned"`` by default, fitted to FAST.Farm;
-    ``"original"`` reproduces the MATLAB code) < source < overrides. The
+    Values are layered: profile (``"tuned_ti"`` by default, the three-input model
+    fitted to FAST.Farm; ``"tuned_ai"``, the axial-induction model fitted to
+    FAST.Farm; ``"original"`` reproduces the MATLAB code) < source < overrides. The
     profile can also be given as ``profile:`` inside the YAML / dict. Keyword
     overrides are nested dicts per section, e.g.
     ``load_config("1x3.yaml", solver={"dt": 0.5})``.
     """
     if isinstance(source, Config):
         cfg = copy.deepcopy(source)
-        if profile is not None and profile != cfg.profile:
+        if profile is not None and resolve_profile(profile) != PROFILE_ALIASES.get(cfg.profile, cfg.profile):
             raise ValueError("Cannot change the profile of an existing Config")
         if overrides:
             _update_dataclass(cfg, overrides)
@@ -279,7 +297,7 @@ def load_config(source: Any = None, profile: str | None = None, **overrides) -> 
         path = Path(source)
         with open(path) as f:
             data = yaml.safe_load(f) or {}
-    name = profile or data.pop("profile", None) or DEFAULT_PROFILE
+    name = resolve_profile(profile or data.pop("profile", None) or DEFAULT_PROFILE)
     data.pop("profile", None)
 
     cfg = Config(profile=name)
@@ -290,4 +308,15 @@ def load_config(source: Any = None, profile: str | None = None, **overrides) -> 
         cfg.wind.inflow_file = str((path.parent / cfg.wind.inflow_file).resolve())
     if overrides:
         _update_dataclass(cfg, overrides)
+    _check_profile_model(cfg)
     return cfg
+
+
+def _check_profile_model(cfg: Config) -> None:
+    """Warn when a tuned profile is used with the model it was not fitted for."""
+    fitted = PROFILE_MODEL.get(cfg.profile)
+    if fitted is not None and cfg.solver.model != fitted:
+        better = next((p for p, m in PROFILE_MODEL.items() if m == cfg.solver.model), None)
+        hint = f"; use profile '{better}' instead" if better else ""
+        warnings.warn(f"Profile '{cfg.profile}' was fitted for solver.model='{fitted}', "
+                      f"not '{cfg.solver.model}'{hint}", UserWarning, stacklevel=3)

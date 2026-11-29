@@ -57,7 +57,7 @@ def _twin_values(twin) -> dict:
     return out
 
 
-def run_live(plant, fstf, mode: str, name: str, out_dir, profile: str = "tuned",
+def run_live(plant, fstf, mode: str, name: str, out_dir, profile: str = "tuned_ti",
              rollout_every: int = 12, rollout_h: int = 24, controller_kw: dict | None = None,
              log=print) -> Path:
     """Drive ``plant`` (ffconnect interface or FakeFastFarm) with twins in the loop."""

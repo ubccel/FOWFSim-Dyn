@@ -1,4 +1,4 @@
-# Tuned profile (fitted to FAST.Farm), written by tools/tune_fastfarm.py
+# Tuned three-input profile (fitted to FAST.Farm), written by tools/tune_fastfarm.py --profile tuned_ti
 provenance:
   status: tuned with tools/tune_fastfarm.py
   date: '2026-11-28'

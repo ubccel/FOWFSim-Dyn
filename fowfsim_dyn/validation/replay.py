@@ -34,7 +34,7 @@ def nest(flat: dict | None) -> dict:
     return out
 
 
-def make_sim(run: Run, profile: str = "tuned", params: dict | None = None,
+def make_sim(run: Run, profile: str = "tuned_ti", params: dict | None = None,
              turbines=None, logging: bool = False) -> FOWFSimDyn:
     """Twin set up like the FAST.Farm run (optionally only some turbines)."""
     case = read_fstf(run.fstf)
@@ -61,7 +61,7 @@ def _record(sim, out, k):
         out[s][k] = np.degrees(v) if s == "platform_rdy" else v
 
 
-def replay(run: Run, mode: str = "free", profile: str = "tuned", params: dict | None = None,
+def replay(run: Run, mode: str = "free", profile: str = "tuned_ti", params: dict | None = None,
            turbines=None, horizon: int = 24, every: int = 12, signals=SIGNALS,
            measured_platform_yaw: bool = False) -> dict:
     """Run the twin through a FAST.Farm run; returns arrays aligned with ``run.t``.

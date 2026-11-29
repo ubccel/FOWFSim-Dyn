@@ -119,6 +119,7 @@ class ModelParams:
     thrust_direction_factor: float = 1.0
     side_force_coeff: float = 0.0
     side_force_wake_coeff: float = 0.0
+    rated_power: float | None = None     # W, axial_induction model only (None: no cap)
     _splines: dict = field(default_factory=dict, repr=False)
 
     def spline(self, up: int, ns: int) -> FixedKnotSpline:
@@ -206,6 +207,7 @@ def build_params(cfg: Config, ref_wind_speed: float) -> ModelParams:
         wake_superposition=env.wake_superposition,
         thrust_direction_factor=t.thrust_direction_factor,
         side_force_coeff=t.side_force_coeff, side_force_wake_coeff=t.side_force_wake_coeff,
+        rated_power=t.rated_power,
     )
 
 
@@ -284,6 +286,7 @@ class Outputs:
     hub_wind_speed: np.ndarray      # (N,) wind speed at the hub point (Gaussian wake profile)
     platform_pitch: np.ndarray      # (N,) rad, quasi-static platform pitch (0 if not modelled)
     side_force: np.ndarray          # (N, 2) N, one-sided rotor side force (0 if not modelled)
+    axial_induction: np.ndarray     # (N,) effective a after the rated-power cap (NaN in three_input)
 
 
 def evaluate(x, u: Inputs, wind_vel, params: ModelParams, preshut=None, wind_accel=None):
@@ -315,7 +318,8 @@ def _evaluate(x, u, wind_vel, params, preshut, wind_accel):
                   tsr=np.zeros(n), incident_wind=np.zeros((n, 2)), rel_wind=np.zeros((n, 2)),
                   thrust=np.zeros((n, 2)), mooring_force=np.zeros((n, 2)),
                   shutdown=np.zeros(n, bool), init_wake_vel=np.zeros((n, 2)),
-                  hub_wind_speed=np.zeros(n), platform_pitch=np.zeros(n), side_force=np.zeros((n, 2)))
+                  hub_wind_speed=np.zeros(n), platform_pitch=np.zeros(n), side_force=np.zeros((n, 2)),
+                  axial_induction=np.full(n, np.nan))
 
     for k in range(n):
         D_k = params.rotor_dia[k]
@@ -420,13 +424,36 @@ def _evaluate(x, u, wind_vel, params, preshut, wind_accel):
         elif params.model == "axial_induction":
             a = 0.0 if v_inc[0] <= 3 else u.axial_induction[k]
             cp, ct = _actuator_disc(params.act_disc_model, a, rel_yaw)
+            # Extensions (neutral values reproduce MATLAB). The actuator disc already
+            # carries the yaw dependence, so yaw_power_exp / yaw_thrust_exp are not used.
+            cp, ct = params.cp_scale * cp, params.ct_scale * ct
+            if params.pitch_stiffness:
+                thrust0 = 0.5 * ct * params.air_density * A_k * v_rel_norm ** 2   # as three_input
+                out.platform_pitch[k] = thrust0 * params.hub_height / params.pitch_stiffness
+                tilt = params.tilt + out.platform_pitch[k]
+            # Region 3 (rated-power cap): run at the largest a <= a_cmd that gives rated
+            # power ("pitch to feather" for an actuator disc), so Cp, Ct, thrust, platform
+            # pitch and the wake deficit all drop together.
+            a_eff = a
+            if params.rated_power is not None and a > 0.0 and params.cp_scale > 0.0:
+                p_norm = 0.5 * params.air_density * A_k * v_rel_norm ** 3 * np.cos(tilt) ** 3
+                if cp * p_norm > params.rated_power:
+                    a_eff = _rated_induction(params.act_disc_model, a, rel_yaw,
+                                             params.rated_power / (params.cp_scale * p_norm))
+                    cp, ct = _actuator_disc(params.act_disc_model, a_eff, rel_yaw)
+                    cp, ct = params.cp_scale * cp, params.ct_scale * ct
+                    if params.pitch_stiffness:   # one fixed-point pass with the smaller thrust
+                        thrust0 = 0.5 * ct * params.air_density * A_k * v_rel_norm ** 2
+                        out.platform_pitch[k] = thrust0 * params.hub_height / params.pitch_stiffness
+                        tilt = params.tilt + out.platform_pitch[k]
+            out.axial_induction[k] = a_eff
             rotor_acc = 0.0
         else:
             raise ValueError(f"Unknown model '{params.model}'")
 
         rotor_normal = np.array([np.cos(u.yaw[k]), np.sin(u.yaw[k])])
         thrust_mag = 0.5 * ct * params.air_density * A_k * v_rel_norm ** 2
-        if params.yaw_thrust_exp != 0.0:
+        if params.yaw_thrust_exp != 0.0 and params.model == "three_input":
             thrust_mag *= np.abs(cos_yaw) ** params.yaw_thrust_exp
         if tilt != 0.0:
             thrust_mag *= np.cos(tilt) ** 2
@@ -467,6 +494,10 @@ def _evaluate(x, u, wind_vel, params, preshut, wind_accel):
             power = 0.0 if preshut[k] else omega[k] * u.torque[k]
         else:
             power = 0.5 * cp * params.air_density * A_k * v_rel_norm ** 3
+            if tilt != 0.0:     # rotor-normal wind |V_rel| cos(tilt), as in three_input
+                power *= np.cos(tilt) ** 3
+            if params.rated_power is not None:   # the pitch update moves it by < 0.1 %
+                power = min(power, params.rated_power)
             # (lines 245-259 recompute Cp/Ct with identical formulas; no effect)
 
         # ---- Wake boundary condition (lines 264-278, paper eqs. 41-42) -------- #
@@ -561,3 +592,22 @@ def _actuator_disc(model, a, rel_yaw):
     else:
         raise ValueError(f"Selected actuator disc model '{model}' does not exist")
     return cp, ct
+
+
+def _rated_induction(model, a_cmd, rel_yaw, cp_max, n_grid=64, n_bisect=30):
+    """Smallest a in [0, a_cmd] with actuator-disc Cp(a, yaw) = ``cp_max`` (``a_cmd`` if
+    Cp(a_cmd) <= cp_max). A grid finds the first crossing, so the root is the lower one
+    even when a_cmd lies past the Cp peak; bisection refines it from below (Cp <= cp_max)."""
+    a = np.linspace(0.0, a_cmd, n_grid)
+    above = np.nonzero(_actuator_disc(model, a, rel_yaw)[0] > cp_max)[0]
+    if len(above) == 0:
+        return a_cmd
+    j = max(int(above[0]), 1)
+    lo, hi = a[j - 1], a[j]
+    for _ in range(n_bisect):
+        mid = 0.5 * (lo + hi)
+        if _actuator_disc(model, mid, rel_yaw)[0] > cp_max:
+            hi = mid
+        else:
+            lo = mid
+    return lo

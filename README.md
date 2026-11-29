@@ -22,7 +22,7 @@ The goal of this repository is to recreate the Python version of FOWFSim-Dyn whi
 - [Appendix](#appendix)
   - [A. Conventions and units](#a-conventions-and-units)
   - [B. Workflow](#b-workflow)
-  - [C. Extensions used by the `tuned` profile](#c-extensions-used-by-the-tuned-profile)
+  - [C. Extensions used by the tuned profiles](#c-extensions-used-by-the-tuned-profiles)
   - [D. Model equations](#d-model-equations)
     - [D.1 Setting and notation](#d1-setting-and-notation)
     - [D.2 States, inputs, disturbances, outputs](#d2-states-inputs-disturbances-outputs)
@@ -84,7 +84,7 @@ snap = twin.get_state(); twin.set_state(snap); other = twin.copy()
 
 ## Model
 
-FOWFSim-Dyn started as a faithful port of the original MATLAB/Simulink code. It was then extended and tuned to match FAST.Farm. It runs in the 3-input mode: yaw + pitch + generator torque, with Cp/Ct from the NREL 5MW λ–β tables and rotor-speed dynamics. Pitch and torque fine-tuning using a built-in NREL 5MW baseline controller (OC3-Hywind variant), like DISCON in FAST.Farm. The paper's axial-induction mode is available with `solver.model: axial_induction`.
+FOWFSim-Dyn started as a faithful port of the original MATLAB/Simulink code. It was then extended and tuned to match FAST.Farm. It runs in the 3-input mode: yaw + pitch + generator torque, with Cp/Ct from the NREL 5MW λ–β tables and rotor-speed dynamics. Pitch and torque fine-tuning using a built-in NREL 5MW baseline controller (OC3-Hywind variant), like DISCON in FAST.Farm. The paper's axial-induction mode (yaw + axial induction factor, actuator-disc Cp/Ct, no rotor dynamics) is available with `solver.model: axial_induction` and has its own fitted profile, `tuned_ai`.
 
 ### Profiles
 
@@ -92,17 +92,21 @@ Both profiles run the same model and physics; only the parameter values differ.
 
 | Profile | What it is |
 |---|---|
-| `tuned` (**default**) | Tuned to 12 FAST.Farm runs and validated on 20 held-out runs. Values are in `fowfsim_dyn/data/profiles/tuned.yaml`, including provenance. |
+| `tuned_ti` (**default**) | Three-input model (`three_input`) tuned to 12 FAST.Farm runs and validated on 20 held-out runs. Values are in `fowfsim_dyn/data/profiles/tuned_ti.yaml`, including provenance. The old name `tuned` still works (deprecated alias). |
+| `tuned_ai` | Axial-induction model (`axial_induction`) tuned to the same 12 runs and validated on the same 20. It also sets `solver.model` and the fitted induction factor `initial.axial_induction`. Values are in `fowfsim_dyn/data/profiles/tuned_ai.yaml`. |
 | `original` | Paper / MATLAB values (faithful port): every quirk on and all extensions neutral. Rotor diameter 125.88 m, line length 970 m. |
 
 ```python
-FOWFSimDyn()                     # tuned
+FOWFSimDyn()                     # tuned_ti (three-input)
+FOWFSimDyn(profile="tuned_ai")   # axial induction: sim.set_command(axial_induction=0.2, turb_idx=0)
 FOWFSimDyn(profile="original")   # faithful port
 ```
 
 In YAML, write `profile: original`. Any entry can still be overridden on top of a profile.
 
-The options the `tuned` profile changes are described in [Appendix C](#c-extensions-used-by-the-tuned-profile), and the model equations in state-space form are in [Appendix D](#d-model-equations).
+A tuned profile is only valid for the model it was fitted for: `tuned_ti` with `axial_induction` (or `tuned_ai` with `three_input`) gives a warning.
+
+The options the tuned profiles change are described in [Appendix C](#c-extensions-used-by-the-tuned-profiles), and the model equations in state-space form are in [Appendix D](#d-model-equations).
 
 ## Validation against FAST.Farm
 
@@ -112,16 +116,16 @@ Experiments were conducted to compare FOWFSim-Dyn with FAST.Farm in various wind
 
 Averages over runs, statistics after the first 200 s:
 
-| Held-out runs (20) | `original` | `tuned` |
-|---|---|---|
-| Farm power, mean abs bias (free) | 9.5 % | **1.2 %** |
-| Farm power NRMSE (free) | 12.6 % | **2.7 %** |
-| Surge, mean abs bias (free) | 4.0 m | **0.6 m** |
-| Sway RMSE (free) | 32.4 m | **4.9 m** |
-| Platform pitch, mean abs bias | 2.25° (not modelled) | **0.06°** |
-| Farm-power RMSE of 120 s rollouts | 1.13 MW | **0.14 MW** |
+| Held-out runs (20) | `original` (three-input) | `tuned_ti` (three-input) | `original` (axial induction) | `tuned_ai` (axial induction) |
+|---|---|---|---|---|
+| Farm power, mean abs bias (free) | 9.5 % | **1.2 %** | 25.9 % | **0.8 %** |
+| Farm power NRMSE (free) | 12.6 % | **2.7 %** | 28.1 % | **2.6 %** |
+| Surge, mean abs bias (free) | 4.0 m | **0.6 m** | 5.0 m | **0.5 m** |
+| Sway RMSE (free) | 32.4 m | **4.9 m** | 31.3 m | **4.9 m** |
+| Platform pitch, mean abs bias | 2.25° (not modelled) | **0.06°** | 2.25° (not modelled) | **0.05°** |
+| Farm-power RMSE of 120 s rollouts | 1.13 MW | **0.14 MW** | 2.68 MW | **0.13 MW** |
 
-The training runs give similar numbers (3.3 % farm-power NRMSE, 4.4 m sway RMSE, 0.14 MW rollout error), so the fit generalises.
+The training runs give similar numbers (`tuned_ti`: 3.3 % farm-power NRMSE, 4.4 m sway RMSE, 0.14 MW rollout error; `tuned_ai`: 3.2 %, 4.5 m, 0.13 MW), so the fits generalise. The two tuned profiles are not interchangeable: `tuned_ti` values run in the axial-induction model give 21.0 % farm-power NRMSE (held out). All runs are at 9–10 m/s (below rated), so the `tuned_ai` rated-power cap (D.6) is never active in them. Above rated, its steady power and thrust curves follow `tuned_ti` (5.0 MW; region-3 thrust within about 6–12 %, see D.6).
 
 ## Live test: FAST.Farm + twin in the loop
 
@@ -133,7 +137,7 @@ In 8 live runs (1x2 and 1x3, steady and time-varying wind), the twin got the sig
 
 ```
 fowfsim_dyn/                config, mooring, mesh, model, spline, integrator, controller, simulator, io_openfast, flowfield
-fowfsim_dyn/data/           NREL 5MW Cp/Ct tables, parameter profiles (original, tuned)
+fowfsim_dyn/data/           NREL 5MW Cp/Ct tables, parameter profiles (original, tuned_ti, tuned_ai)
 fowfsim_dyn/validation/     FAST.Farm dataset, replay modes, metrics, parallel runner
 fowfsim_dyn/live/           live FAST.Farm + twin loop: case copies, yaw schedule, twin controller, stand-in plant
 configs/                    example YAML (matches DOFO 1x3.fstf), FAST.Farm dataset list
@@ -160,7 +164,7 @@ Technical details: conventions, the internal workflow, the FAST.Farm extensions 
 - `power`, `yaw`, `pitch`, `torque`, `rotor_speed`, `generator_speed`;
 - `platform_tdx/tdy/tvx/tvy`;
 - `wind_speed`, `wind_direction`;
-- twin-only extras: `thrust`, `ct`, `cp`, `tsr`, `incident_wind_x/y`, `shutdown`, `abs_position_x/y`, `mooring_force_x/y`.
+- twin-only extras: `thrust`, `ct`, `cp`, `tsr`, `incident_wind_x/y`, `shutdown`, `abs_position_x/y`, `mooring_force_x/y`, `axial_induction` (effective $a$ after the rated-power cap; axial-induction model only).
 
 ### B. Workflow
 
@@ -184,33 +188,33 @@ flowchart TD
 ```
 
 1. **Configuration.** `FOWFSimDyn(config, profile=..., **overrides)` goes through
-   `load_config`, which layers `profile < source < overrides` (`config.py:256`).
+   `load_config`, which layers `profile < source < overrides` (`config.py:273`).
    `from_fstf` additionally reads the layout, `DT_Low`, `TMax`, the InflowWind
-   file and each turbine's initial conditions (`simulator.py:67`).
-2. **Initialisation.** `init()` (`simulator.py:136`) picks the starting wind
+   file and each turbine's initial conditions (`simulator.py:73`).
+2. **Initialisation.** `init()` (`simulator.py:142`) picks the starting wind
    (InflowWind profile at t = 0, otherwise `initial`), calls `build_params`
    (turbine order, wake mesh, mooring table, NREL 5MW Cp/Ct table, wake-expansion
-   rate) (`model.py:154`), and sets the initial rotor speed: `initial.rotor_speed`
+   rate) (`model.py:155`), and sets the initial rotor speed: `initial.rotor_speed`
    if given (e.g. from the `.fstf` ElastoDyn files), otherwise optimal TSR capped
    at rated. It then calls `initial_state` (platforms at neutral position +
    `initial_offsets` with zero velocity, wake seeded along the wind)
-   (`model.py:230`), resets the baseline controller and clears the log.
+   (`model.py:232`), resets the baseline controller and clears the log.
 3. **Stepping.** Each control interval `dt_ctrl` is split into `dt` substeps. Per
    substep, `_resolve_inputs` merges the yaw / pitch / torque commands with the
-   baseline controller (`simulator.py:297`), `evaluate()` computes `(xdot, outputs)`
-   as a port of the MATLAB `StateDerivVec` (`model.py:289`), and the integrator
+   baseline controller (`simulator.py:303`), `evaluate()` computes `(xdot, outputs)`
+   as a port of the MATLAB `StateDerivVec` (`model.py:292`), and the integrator
    advances the state.
 4. **Outputs.** After the substeps, `step()` calls `_update_outputs()`
-   (`simulator.py:340`), which runs `evaluate` once more at the new state and
+   (`simulator.py:346`), which runs `evaluate` once more at the new state and
    stores its `Outputs` (power, Cp/Ct, TSR, thrust, mooring force, incident / hub
-   wind, platform pitch, shutdown). `get_measure` (`simulator.py:354`) returns
+   wind, platform pitch, shutdown). `get_measure` (`simulator.py:360`) returns
    ffconnect names and units in user turbine order, built from three sources:
    `Outputs` (e.g. `power` × generator efficiency, `wind_speed`, `thrust`), the
    state vector (`platform_tdx/tdy/tvx/tvy`, `rotor_speed`), and the held / applied
    inputs (`yaw` command, applied `pitch` and `torque`). Each `step()` appends one
    dict to `log`; `save_log` pickles it and `log_array` stacks one quantity.
 
-### C. Extensions used by the `tuned` profile
+### C. Extensions used by the tuned profiles
 
 All of them are neutral in the `original` profile. Their fitted values are listed in [D.8](#d8-parameters-and-quirks).
 
@@ -222,6 +226,7 @@ All of them are neutral in the `original` profile. Their fitted values are liste
 | `turbine.yaw_power_exp`, `yaw_thrust_exp` | Yaw losses: power ∝ cos^p(γ), thrust ∝ cos^q(γ) |
 | `turbine.lin_damping_x/y`, `drag_scale`, `added_mass_scale` | Platform hydrodynamics. These replace MATLAB's −1e6·v damping. |
 | `turbine.thrust_direction_factor` | The net rotor force points between the rotor axis (1) and the relative wind (0). Fitted at 0.92: FAST.Farm's sideways force under yaw is a few % smaller than thrust·sin(yaw). |
+| `turbine.rated_power` | Axial-induction model only: region-3 cap. Above rated, $a$ is lowered until the power equals rated, so thrust and wake drop too (D.6). The three-input model gets region 3 from the baseline controller. |
 | `turbine.side_force_coeff`, `side_force_wake_coeff` | One-sided in-plane rotor force to the left of the rotor axis (+y for wind along +x), as a fraction of thrust that grows with the wake deficit at the rotor. FAST.Farm pushes every rotor, waked ones most, towards +y, the side set by the rotor's rotation sense. |
 | `environment.lateral_advection` | Share of the free-stream crosswind that moves the wake centreline, so wakes follow wind-direction changes |
 | `environment.init_wake_factor` | Scales the deficit right behind the rotor |
@@ -243,7 +248,7 @@ This section writes FOWFSim-Dyn as a nonlinear state-space model
 
 with state $x$, control input $u$, wind disturbance $d$ and measurements $y$. Everything below is implemented in `_evaluate` in `fowfsim_dyn/model.py`; the code references are given per block.
 
-The equations are the general model: every FAST.Farm-tuning term appears as a parameter (symbols in D.8). With the `original` profile values they reduce to the paper / MATLAB model. The MATLAB quirks are written **off** (the `tuned` setting); D.8 says what each one changes. The main mode is `three_input`; `axial_induction` is in D.6.
+The equations are the general model: every FAST.Farm-tuning term appears as a parameter (symbols in D.8). With the `original` profile values they reduce to the paper / MATLAB model. The MATLAB quirks are written **off** (the `tuned_ti` / `tuned_ai` setting); D.8 says what each one changes. The main mode is `three_input`; `axial_induction` is in D.6.
 
 #### D.1 Setting and notation
 
@@ -297,7 +302,7 @@ $u$ is held constant (zero-order hold) over each integration substep $\Delta$ (`
 
 #### D.3 State equation f
 
-**Platform translation** (`model.py:448-462`), for each $i$:
+**Platform translation** (`model.py:475-489`), for each $i$:
 
 ```math
 \frac{d}{dt} r_i = \dot r_i, \qquad
@@ -306,7 +311,7 @@ M\,\ddot r_i = \mu \left( F^{T}_i + F^{S}_i + F^{M}_i + F^{D}_i + F^{L}_i \right
 
 with $M = m + s_a m_a$ (structural plus added mass) and $\mu \in \{0, 1\}$ (`solver.turb_motion`; 0 locks the platforms). The forces are thrust, rotor side force, mooring, quadratic drag and linear damping (D.4).
 
-**Rotor speed** (`model.py:395-418`):
+**Rotor speed** (`model.py:399-422`):
 
 ```math
 J\,\dot\omega_i = \frac{\tfrac12 \rho A\, V_{n,i}^3\, C_{P,i}}{\omega_i} - G\,T_{g,i} .
@@ -314,7 +319,7 @@ J\,\dot\omega_i = \frac{\tfrac12 \rho A\, V_{n,i}^3\, C_{P,i}}{\omega_i} - G\,T_
 
 The first term is the aerodynamic torque; $V_{n,i}$ and $C_{P,i}$ are given in D.4.
 
-**Wake** (`model.py:487-523`). Each wake is a 1-D advection PDE in the downstream coordinate $\hat x$:
+**Wake** (`model.py:518-554`). Each wake is a 1-D advection PDE in the downstream coordinate $\hat x$:
 
 ```math
 \begin{aligned}
@@ -349,7 +354,7 @@ where $c = 1$ gives central differences and $c = 0$ gives upwind differences (`s
 
 These are evaluated turbine by turbine, upstream first. Turbine $k$ only uses quantities of turbines $i < k$, so the coupling is lower-triangular and there is no algebraic loop.
 
-**Incident wind** (`model.py:324-383`). Turbine 1 sees $V_{\text{inc},1} = V_\infty$. For $k > 1$, each upstream turbine $i < k$ with $\Delta x_{ki} = r_{k,x} - r_{i,x} \ge 0$ contributes as follows.
+**Incident wind** (`model.py:328-387`). Turbine 1 sees $V_{\text{inc},1} = V_\infty$. For $k > 1$, each upstream turbine $i < k$ with $\Delta x_{ki} = r_{k,x} - r_{i,x} \ge 0$ contributes as follows.
 
 1. Sample wake $i$ at $\Delta x_{ki}$ with a not-a-knot cubic spline through the boundary point and the wake points. This gives the absolute centreline position, velocity and diameter:
 
@@ -378,7 +383,7 @@ where $\Theta$ is the arc angle of the circle of radius $r$ around the wake cent
 V_{\text{inc},k} = \Big(U - \sqrt{\textstyle\sum_{i<k} \big(U - \bar V_{ki}\cdot n_\infty\big)^2}\Big)\, n_\infty .
 ```
 
-**Rotor aerodynamics** (`model.py:385-419`). The relative wind, its angle and the relative yaw are
+**Rotor aerodynamics** (`model.py:389-453`). The relative wind, its angle and the relative yaw are
 
 ```math
 V_{\text{rel},i} = V_{\text{inc},i} - \dot r_i, \qquad
@@ -404,7 +409,7 @@ Here Cp and Ct are the NREL 5MW $\lambda$–$\beta$ tables, interpolated bilinea
 
 where $\lambda_{0,i}$ is the tip-speed ratio computed with $\tau = \tau_0$. With no $K_\vartheta$ set, $\vartheta_i = 0$.
 
-**Forces on the platform** (`model.py:427-462`). Thrust:
+**Forces on the platform** (`model.py:454-489`). Thrust:
 
 ```math
 F^{T}_i = T_i\ e\big(\phi_i + f_d(\psi_i - \phi_i)\big), \qquad
@@ -432,7 +437,7 @@ In the mooring force:
 
 In the drag term, $c_d$ sums the 1 middle and 3+3 top/bottom cylinders of the OC4 semi-submersible. The added mass is $m_a = \frac{\pi}{4} C_a \rho_w \sum L_\text{cyl} D_\text{cyl}^2$.
 
-**Initial wake velocity** (`model.py:472-485`, Jiménez model). With the wake-strength factor $f_w$:
+**Initial wake velocity** (`model.py:503-516`, Jiménez model). With the wake-strength factor $f_w$:
 
 ```math
 V_{0,i} = \lVert V_{\text{rel},i}\rVert \Big(1 - f_w\big(1 - \sqrt{|1 - C_{T,i}|}\big)\Big)\ e(\phi_i + \xi_i),
@@ -443,7 +448,7 @@ With `rotor_mom_model: Bastankhah`, the magnitude uses $\sqrt{1 - C_T}$ and the 
 
 #### D.5 Output map g
 
-`get_measure` (`simulator.py:366`) evaluates $g$ at the current state, after the substeps of a step. For turbine $i$:
+`get_measure` (`simulator.py:372`) evaluates $g$ at the current state, after the substeps of a step. For turbine $i$:
 
 | Measure | $g$ |
 |---|---|
@@ -466,12 +471,33 @@ These flags are the only discrete memory outside $x$; they only switch the power
 
 #### D.6 Axial-induction mode
 
-With `solver.model: axial_induction` the input is $u_i = (\psi_i, a_i)$, where $a_i$ is the axial induction factor ($a_i := 0$ when $V_{\text{inc},i,x} \le 3$ m/s). The other differences from `three_input`:
-- $\dot\omega_i = 0$: rotor speed is not a dynamic state.
-- $C_P$ and $C_T$ come from a yawed actuator disc (`act_disc_model`, `model.py:547`). For example, the Momentum model gives $C_T = 4a(\cos\gamma - a)$ and $C_P = 4a(\cos\gamma - a)^2$; Glauert and Vortex corrections are also available.
-- $P_i = \tfrac12 \rho A\, C_{P,i}\,\lVert V_{\text{rel},i}\rVert^3$.
+With `solver.model: axial_induction` the input is $u_i = (\psi_i, a_i)$, where $a_i$ is the axial induction factor (`set_command(axial_induction=...)`, `rollout(axial_induction_schedule=...)`; $a_i := 0$ when $V_{\text{inc},i,x} \le 3$ m/s). The other differences from `three_input`:
+- $\dot\omega_i = 0$: rotor speed is not a dynamic state (it stays at its initial value, `tsr` is 0, and the baseline controller has no effect on the plant).
+- $C_P$ and $C_T$ come from a yawed actuator disc (`act_disc_model`, `model.py:578`), scaled by $s_P$ and $s_T$:
 
-The platform and wake equations are unchanged.
+```math
+C_{P,i} = s_P\,\hat C_P(a_i, \gamma_i), \qquad C_{T,i} = s_T\,\hat C_T(a_i, \gamma_i).
+```
+
+  For example, the Momentum model gives $\hat C_T = 4a(\cos\gamma - a)$ and $\hat C_P = 4a(\cos\gamma - a)^2$; Glauert and Vortex corrections are also available. The disc carries the yaw dependence, so $p_P$ and $p_T$ are **not** used. With Glauert, $\hat C_T$ grows with $|\gamma|$ at fixed $a$.
+- Tilt and quasi-static platform pitch work as in D.4, with $T_{0,i} = \tfrac12 \rho A\, C_{T,i}\,\lVert V_{\text{rel},i}\rVert^2$:
+
+```math
+P_i = \tfrac12 \rho A\, C_{P,i}\,\lVert V_{\text{rel},i}\rVert^3 \cos^3\tau_i, \qquad
+T_i = \tfrac12 \rho A\, C_{T,i}\,\lVert V_{\text{rel},i}\rVert^2 \cos^2\tau_i .
+```
+
+- The `power` measure is $\eta P_i$.
+- **Rated-power cap** (region 3, `turbine.rated_power` $= P_r$). With a fixed $a$, the actuator-disc power grows as $V^3$, so above rated the disc runs at a lower, effective induction factor ("pitch to feather"):
+
+```math
+a_{\text{eff},i} = \min\big(a_i,\ a_{r,i}\big), \qquad
+\tfrac12 \rho A\, s_P\,\hat C_P(a_{r,i}, \gamma_i)\,\lVert V_{\text{rel},i}\rVert^3 \cos^3\tau_i = P_r ,
+```
+
+  where $a_{r,i}$ is the smallest root (`_rated_induction`: a grid search for the first crossing, then bisection). $C_P$, $C_T$, the thrust, the platform pitch (one fixed-point pass) and the initial wake velocity all use $a_{\text{eff}}$, and the power is clipped at $P_r$. `tuned_ai` uses $P_r = 5.297$ MW mechanical, i.e. 5.0 MW electrical, as the three-input model reaches in region 3 (`controller.vs_rt_pwr`). The `axial_induction` measure reports $a_{\text{eff}}$. With `rated_power: null` (the `original` default) there is no cap. Steady single-turbine curves at 4–24 m/s: power 5.00 MW above rated, and thrust within 6–12 % of `tuned_ti` (for example 503 vs 451 kN at 15 m/s, 372 vs 338 kN at 20 m/s). There is no cut-out wind speed in either model.
+
+With the `original` profile ($s_P = s_T = 1$, $\tau = 0$) this is the paper / MATLAB model. The platform and wake equations are unchanged.
 
 #### D.7 Baseline controller (closed loop)
 
@@ -502,25 +528,28 @@ The closed loop is a sampled-data system: the continuous plant $f$ is integrated
 
 The FAST.Farm-tuning parameters and their values in the two profiles:
 
-| Symbol | Config key | `original` | `tuned` |
-|---|---|---|---|
-| $s_P$, $s_T$ | `turbine.cp_scale`, `ct_scale` | 1, 1 | 0.907, 0.967 |
-| $p_P$ | `turbine.yaw_power_exp` | 3 | 2.38 |
-| $p_T$ | `turbine.yaw_thrust_exp` | 0 | 3.20 |
-| $\tau_0$ | `turbine.shaft_tilt_deg` | 0° | 5° |
-| $K_\vartheta$, $h$ | `turbine.pitch_stiffness`, `hub_height` | none (no pitch), 90 m | 1.16e9 N m/rad, 90 m |
-| $b_x$, $b_y$ | `turbine.lin_damping_x`, `lin_damping_y` | 0, 0 | 35.2, 1.55e4 N s/m |
-| $s_d$, $s_a$ | `turbine.drag_scale`, `added_mass_scale` | 1, 1 | 1.12, 1 |
-| $f_d$ | `turbine.thrust_direction_factor` | 1 | 0.918 |
-| $c_0$, $c_1$ | `turbine.side_force_coeff`, `side_force_wake_coeff` | 0, 0 | 4.7e-4, 0.073 |
-| $\eta$ | `turbine.generator_efficiency` | 1 | 0.944 |
-| $a_\ell$ | `environment.lateral_advection` | 0 | 1.0 |
-| $f_w$ | `environment.init_wake_factor` | 1 | 0.764 |
-| $k_x$ | `environment.wake_exp_const` | 0.08 | 0.0134 |
-| $k_s$, $\varepsilon$ | `environment.gauss_std_slope`, `gauss_std_inter` | 0.0250, 0.396 | 0.0191, 0.251 |
-| superposition | `environment.wake_superposition` | freestream | local |
+| Symbol | Config key | `original` | `tuned_ti` | `tuned_ai` |
+|---|---|---|---|---|
+| $s_P$, $s_T$ | `turbine.cp_scale`, `ct_scale` | 1, 1 | 0.907, 0.967 | 0.802, 1 |
+| $p_P$ | `turbine.yaw_power_exp` | 3 | 2.38 | not used |
+| $p_T$ | `turbine.yaw_thrust_exp` | 0 | 3.20 | not used |
+| $\tau_0$ | `turbine.shaft_tilt_deg` | 0° | 5° | 5° |
+| $K_\vartheta$, $h$ | `turbine.pitch_stiffness`, `hub_height` | none (no pitch), 90 m | 1.16e9 N m/rad, 90 m | 1.15e9 N m/rad, 90 m |
+| $b_x$, $b_y$ | `turbine.lin_damping_x`, `lin_damping_y` | 0, 0 | 35.2, 1.55e4 N s/m | 0, 1.66e4 N s/m |
+| $s_d$, $s_a$ | `turbine.drag_scale`, `added_mass_scale` | 1, 1 | 1.12, 1 | 1.10, 1 |
+| $f_d$ | `turbine.thrust_direction_factor` | 1 | 0.918 | 0.914 |
+| $c_0$, $c_1$ | `turbine.side_force_coeff`, `side_force_wake_coeff` | 0, 0 | 4.7e-4, 0.073 | 1.2e-4, 0.080 |
+| $\eta$ | `turbine.generator_efficiency` | 1 | 0.944 | 0.944 |
+| $P_r$ | `turbine.rated_power` (axial-induction model) | none (no cap) | – (baseline controller) | 5.297e6 W |
+| $a_\ell$ | `environment.lateral_advection` | 0 | 1.0 | 0.98 |
+| $f_w$ | `environment.init_wake_factor` | 1 | 0.764 | 0.817 |
+| $k_x$ | `environment.wake_exp_const` | 0.08 | 0.0134 | 0.0156 |
+| $k_s$, $\varepsilon$ | `environment.gauss_std_slope`, `gauss_std_inter` | 0.0250, 0.396 | 0.0191, 0.251 | 0.0188, 0.284 |
+| superposition | `environment.wake_superposition` | freestream | local | local |
+| $a$ | `initial.axial_induction` (axial-induction model) | 1/3 | – | 0.246 |
+| disc | `solver.act_disc_model` (axial-induction model) | Vortex | – | Momentum |
 
-The MATLAB quirks (`quirks:`; all on in `original`, only `nan_to_zero` on in `tuned`) change the equations above as follows:
+The MATLAB quirks (`quirks:`; all on in `original`, only `nan_to_zero` on in `tuned_ti` and `tuned_ai`) change the equations above as follows:
 1. Upstream wake $i$ is sampled with $P_k$ points instead of $P_i$.
 2. The upstream index shifts by one when the turbine in front shut down at the previous sample.
 3. $V_{\text{inc},k}$ is clipped componentwise to $\ge 0$.
@@ -542,5 +571,6 @@ The MATLAB quirks (`quirks:`; all on in `original`, only `nan_to_zero` on in `tu
   - the wake-overlap switch $\delta \ge R + D_w/2$;
   - the shutdown flags;
   - the controller saturations and rate limits;
+  - the rated-power cap $\min(a_i, a_{r,i})$ in the axial-induction model;
   - `nan_to_zero`.
 - **Discretisation.** Inputs are held over each substep (ZOH) and the plant is integrated with RK4 (or `ode3` / Euler). One `step()` applies `dt_ctrl / dt` substeps.

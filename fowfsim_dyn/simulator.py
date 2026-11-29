@@ -39,6 +39,7 @@ MEASURE_NAMES = (
     "hub_wind_speed", "platform_rdy",
     "thrust", "thrust_x", "thrust_y", "ct", "cp", "tsr", "incident_wind_x", "incident_wind_y",
     "shutdown", "abs_position_x", "abs_position_y", "mooring_force_x", "mooring_force_y",
+    "axial_induction",
 )
 
 
@@ -50,7 +51,12 @@ class FOWFSimDyn:
     # ------------------------------------------------------------------ #
     def __init__(self, config: Config | dict | str | Path | None = None, logging: bool = True,
                  profile: str | None = None, **overrides):
-        """``profile``: "tuned" (default, fitted to FAST.Farm) or "original" (paper / MATLAB values)."""
+        """``profile``: "tuned_ti" (default; three-input model fitted to FAST.Farm),
+        "tuned_ai" (axial-induction model fitted to FAST.Farm) or "original" (paper / MATLAB values).
+
+        In the "axial_induction" model the rotor speed is not a state (it stays at its
+        initial value), ``tsr`` is 0, and the pitch / torque measures are not used by the plant.
+        """
         self.cfg: Config = load_config(config, profile=profile, **overrides)
         self.n = self.cfg.num_turbines
         self.logging = logging
@@ -416,6 +422,9 @@ class FOWFSimDyn:
             v = o.hub_wind_speed
         elif name == "platform_rdy":
             v = o.platform_pitch
+        elif name == "axial_induction":
+            # effective a after the rated-power cap (axial_induction model; NaN otherwise)
+            v = o.axial_induction
         elif name == "shutdown":
             v = o.shutdown.astype(float)
         else:
@@ -433,7 +442,7 @@ class FOWFSimDyn:
         m = {k: self._measure(k) for k in (
             "power", "pitch", "torque", "rotor_speed", "platform_tdx", "platform_tdy",
             "platform_tvx", "platform_tvy", "wind_speed", "wind_direction", "thrust", "ct", "cp",
-            "hub_wind_speed", "platform_rdy")}
+            "hub_wind_speed", "platform_rdy", "axial_induction")}
         entry = {"t": self.t, "wind_speed_SI": ws, "wind_direction_SI": wd}
         for i in range(self.n):
             entry[f"power_T{i}"] = float(m["power"][i])
@@ -442,7 +451,8 @@ class FOWFSimDyn:
             entry[f"torque_T{i}"] = float(m["torque"][i])
             entry[f"rotor_speed_T{i}"] = float(m["rotor_speed"][i])
             for k in ("platform_tdx", "platform_tdy", "platform_tvx", "platform_tvy",
-                      "wind_speed", "wind_direction", "thrust", "ct", "cp", "hub_wind_speed"):
+                      "wind_speed", "wind_direction", "thrust", "ct", "cp", "hub_wind_speed",
+                      "axial_induction"):
                 entry[f"{k}_T{i}"] = float(m[k][i])
             entry[f"platform_rdy_T{i}"] = float(np.degrees(m["platform_rdy"][i]))
         entry["total_power"] = float(m["power"].sum())
@@ -567,7 +577,7 @@ class FOWFSimDyn:
 
     def rollout(self, yaw_schedule, wind_schedule=None, pitch_schedule=None, torque_schedule=None,
                 measures=("power", "platform_tdx", "platform_tdy", "wind_speed"),
-                substeps: int | None = None) -> dict:
+                substeps: int | None = None, axial_induction_schedule=None) -> dict:
         """Simulate ahead on a copy; the twin itself is not changed.
 
         Args:
@@ -575,6 +585,8 @@ class FOWFSimDyn:
             wind_schedule: optional (H, 2) rows of (speed, FLORIS dir). Default: hold
                 the current wind (or follow the wind profile, if one drives the twin).
             pitch_schedule / torque_schedule: optional (H, N) overrides.
+            axial_induction_schedule: optional (H, N) axial induction factors
+                ("axial_induction" model only; default: hold the current ones).
             measures: names to record.
             substeps: integration steps per control step for this rollout only
                 (default: the twin's own). Fewer substeps = cheaper, coarser rollouts.
@@ -597,6 +609,8 @@ class FOWFSimDyn:
                 sim.set_command(pitch=np.asarray(pitch_schedule)[k])
             if torque_schedule is not None:
                 sim.set_command(torque=np.asarray(torque_schedule)[k])
+            if axial_induction_schedule is not None:
+                sim.set_command(axial_induction=np.asarray(axial_induction_schedule)[k])
             if wind_schedule is not None:
                 sim.set_wind(*np.asarray(wind_schedule)[k])
             sim.step()

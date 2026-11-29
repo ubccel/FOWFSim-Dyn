@@ -29,4 +29,4 @@ initial:
 #   inflow_file: D:/2_PhD_UBC/Code/DOFO-FOWF/dynamic_CaseCtrl/IW.dat
 
 # Hyperparameters profile
-profile: tuned              # 2 options: "tuned" (default, fitted to FAST.Farm) | "original" (paper / MATLAB values)
+profile: tuned_ti           # 3 options: "tuned_ti" (default, three_input fitted to FAST.Farm) | "tuned_ai" (axial_induction fitted to FAST.Farm) | "original" (paper / MATLAB values)

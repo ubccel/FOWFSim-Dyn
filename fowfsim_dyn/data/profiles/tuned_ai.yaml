@@ -1,0 +1,77 @@
+# Tuned axial-induction profile (fitted to FAST.Farm), written by tools/tune_fastfarm.py --profile tuned_ai
+provenance:
+  status: tuned with tools/tune_fastfarm.py --profile tuned_ai
+  date: '2026-11-29'
+  train_runs:
+  - lf_warm-start-cde-1x3-timeVaryingWind
+  - lf_warm-start-tpbe-1x2-timeVaryingWind
+  - no-control-1x2-steadyWind
+  - no-control-1x2-timeVaryingWind
+  - no-control-1x3-na-steadyWind
+  - no-control-1x3-na-timeVaryingWind
+  - no-control-1x3-steadyWind
+  - no-control-1x3-timeVaryingWind
+  - etc-tpbe-1x2-steadywind
+  - etc-tpbe-1x2-timevaryingwind5000
+  - greedy-1x2-rampwind2
+  - tpbe-1x2-rampwind
+  stages:
+  - cost_start: 0.5855511701669973
+    cost_end: 0.5043145938520557
+    nfev: 6
+    stage: B
+    seconds: 81
+  - cost_start: 0.009210154880055308
+    cost_end: 0.005788765667951706
+    nfev: 4
+    stage: A
+    seconds: 24
+  - cost_start: 0.16339045961298532
+    cost_end: 0.15925256197475596
+    nfev: 8
+    stage: C
+    seconds: 158
+  - cost_start: 0.6049966703211702
+    cost_end: 0.5421772127783667
+    nfev: 12
+    stage: D
+    seconds: 518
+  - cost_start: 0.5279587327913214
+    cost_end: 0.5232486440387337
+    nfev: 8
+    stage: D
+    seconds: 217
+turbine:
+  generator_efficiency: 0.944
+  shaft_tilt_deg: 5.0
+  hub_height: 90.0
+  pitch_stiffness: 1152609716.685876
+  cp_scale: 0.8020876190660796
+  ct_scale: 1.0
+  lin_damping_x: 0.011423957684416824
+  lin_damping_y: 16619.189108700462
+  drag_scale: 1.0981039615591057
+  thrust_direction_factor: 0.913943467569819
+  side_force_coeff: 0.00011778681585386877
+  rated_power: 5296610.0
+  side_force_wake_coeff: 0.07986959953707883
+environment:
+  lateral_advection: 0.9766278256419043
+  init_wake_factor: 0.8165549154012622
+  wake_exp_const: 0.015585296049241821
+  gauss_std_slope: 0.01879530795521532
+  gauss_std_inter: 0.28420410007491737
+  wake_superposition: local
+solver:
+  model: axial_induction
+  act_disc_model: Momentum
+initial:
+  axial_induction: 0.2462422499244788
+quirks:
+  wake_slice_downstream_count: false
+  preshut_index_shift: false
+  clip_incident_wind: false
+  zero_wind_accel: false
+  linear_damping: false
+  overlap_upstream_radius: false
+  nan_to_zero: true

@@ -42,7 +42,7 @@ MODE    = "twinctrl"          # "shadow" (prescribed yaw) | "twinctrl" (twin-rol
 LAYOUT  = "1x3"               # DOFO case: <LAYOUT>.fstf in DOFO-FOWF/dynamic_CaseCtrl
 WIND    = "timeVaryingWind"   # "steadyWind" | "timeVaryingWind"
 TMAX    = 600.0               # simulated time [s] (written into the copied .fstf)
-PROFILE = "tuned"             # FOWFSim-Dyn parameter profile for the twins
+PROFILE = "tuned_ti"           # FOWFSim-Dyn parameter profile for the twins
 
 ROLLOUT_EVERY = 12            # synced-twin rollout prediction every N control steps
 ROLLOUT_H     = 24            # rollout horizon [control steps]
