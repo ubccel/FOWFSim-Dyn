@@ -164,7 +164,7 @@ Technical details: conventions, the internal workflow, the FAST.Farm extensions 
 - `power`, `yaw`, `pitch`, `torque`, `rotor_speed`, `generator_speed`;
 - `platform_tdx/tdy/tvx/tvy`;
 - `wind_speed`, `wind_direction`;
-- twin-only extras: `thrust`, `ct`, `cp`, `tsr`, `incident_wind_x/y`, `shutdown`, `abs_position_x/y`, `mooring_force_x/y`, `axial_induction` (effective $a$ after the rated-power cap; axial-induction model only).
+- twin-only extras: `thrust`, `ct`, `cp`, `tsr`, `incident_wind_x/y`, `shutdown`, `abs_position_x/y`, `mooring_force_x/y`, `axial_induction` (effective $a$ after the `max_axial_induction` clip and the rated-power cap; axial-induction model only).
 
 ### B. Workflow
 
@@ -194,15 +194,15 @@ flowchart TD
 2. **Initialisation.** `init()` (`simulator.py:142`) picks the starting wind
    (InflowWind profile at t = 0, otherwise `initial`), calls `build_params`
    (turbine order, wake mesh, mooring table, NREL 5MW Cp/Ct table, wake-expansion
-   rate) (`model.py:155`), and sets the initial rotor speed: `initial.rotor_speed`
+   rate) (`model.py:156`), and sets the initial rotor speed: `initial.rotor_speed`
    if given (e.g. from the `.fstf` ElastoDyn files), otherwise optimal TSR capped
    at rated. It then calls `initial_state` (platforms at neutral position +
    `initial_offsets` with zero velocity, wake seeded along the wind)
-   (`model.py:232`), resets the baseline controller and clears the log.
+   (`model.py:233`), resets the baseline controller and clears the log.
 3. **Stepping.** Each control interval `dt_ctrl` is split into `dt` substeps. Per
    substep, `_resolve_inputs` merges the yaw / pitch / torque commands with the
    baseline controller (`simulator.py:303`), `evaluate()` computes `(xdot, outputs)`
-   as a port of the MATLAB `StateDerivVec` (`model.py:292`), and the integrator
+   as a port of the MATLAB `StateDerivVec` (`model.py:293`), and the integrator
    advances the state.
 4. **Outputs.** After the substeps, `step()` calls `_update_outputs()`
    (`simulator.py:346`), which runs `evaluate` once more at the new state and
@@ -302,7 +302,7 @@ $u$ is held constant (zero-order hold) over each integration substep $\Delta$ (`
 
 #### D.3 State equation f
 
-**Platform translation** (`model.py:475-489`), for each $i$:
+**Platform translation** (`model.py:478-492`), for each $i$:
 
 ```math
 \frac{d}{dt} r_i = \dot r_i, \qquad
@@ -311,7 +311,7 @@ M\,\ddot r_i = \mu \left( F^{T}_i + F^{S}_i + F^{M}_i + F^{D}_i + F^{L}_i \right
 
 with $M = m + s_a m_a$ (structural plus added mass) and $\mu \in \{0, 1\}$ (`solver.turb_motion`; 0 locks the platforms). The forces are thrust, rotor side force, mooring, quadratic drag and linear damping (D.4).
 
-**Rotor speed** (`model.py:399-422`):
+**Rotor speed** (`model.py:400-423`):
 
 ```math
 J\,\dot\omega_i = \frac{\tfrac12 \rho A\, V_{n,i}^3\, C_{P,i}}{\omega_i} - G\,T_{g,i} .
@@ -319,7 +319,7 @@ J\,\dot\omega_i = \frac{\tfrac12 \rho A\, V_{n,i}^3\, C_{P,i}}{\omega_i} - G\,T_
 
 The first term is the aerodynamic torque; $V_{n,i}$ and $C_{P,i}$ are given in D.4.
 
-**Wake** (`model.py:518-554`). Each wake is a 1-D advection PDE in the downstream coordinate $\hat x$:
+**Wake** (`model.py:521-557`). Each wake is a 1-D advection PDE in the downstream coordinate $\hat x$:
 
 ```math
 \begin{aligned}
@@ -354,7 +354,7 @@ where $c = 1$ gives central differences and $c = 0$ gives upwind differences (`s
 
 These are evaluated turbine by turbine, upstream first. Turbine $k$ only uses quantities of turbines $i < k$, so the coupling is lower-triangular and there is no algebraic loop.
 
-**Incident wind** (`model.py:328-387`). Turbine 1 sees $V_{\text{inc},1} = V_\infty$. For $k > 1$, each upstream turbine $i < k$ with $\Delta x_{ki} = r_{k,x} - r_{i,x} \ge 0$ contributes as follows.
+**Incident wind** (`model.py:329-388`). Turbine 1 sees $V_{\text{inc},1} = V_\infty$. For $k > 1$, each upstream turbine $i < k$ with $\Delta x_{ki} = r_{k,x} - r_{i,x} \ge 0$ contributes as follows.
 
 1. Sample wake $i$ at $\Delta x_{ki}$ with a not-a-knot cubic spline through the boundary point and the wake points. This gives the absolute centreline position, velocity and diameter:
 
@@ -383,7 +383,7 @@ where $\Theta$ is the arc angle of the circle of radius $r$ around the wake cent
 V_{\text{inc},k} = \Big(U - \sqrt{\textstyle\sum_{i<k} \big(U - \bar V_{ki}\cdot n_\infty\big)^2}\Big)\, n_\infty .
 ```
 
-**Rotor aerodynamics** (`model.py:389-453`). The relative wind, its angle and the relative yaw are
+**Rotor aerodynamics** (`model.py:390-456`). The relative wind, its angle and the relative yaw are
 
 ```math
 V_{\text{rel},i} = V_{\text{inc},i} - \dot r_i, \qquad
@@ -409,7 +409,7 @@ Here Cp and Ct are the NREL 5MW $\lambda$–$\beta$ tables, interpolated bilinea
 
 where $\lambda_{0,i}$ is the tip-speed ratio computed with $\tau = \tau_0$. With no $K_\vartheta$ set, $\vartheta_i = 0$.
 
-**Forces on the platform** (`model.py:454-489`). Thrust:
+**Forces on the platform** (`model.py:457-492`). Thrust:
 
 ```math
 F^{T}_i = T_i\ e\big(\phi_i + f_d(\psi_i - \phi_i)\big), \qquad
@@ -437,7 +437,7 @@ In the mooring force:
 
 In the drag term, $c_d$ sums the 1 middle and 3+3 top/bottom cylinders of the OC4 semi-submersible. The added mass is $m_a = \frac{\pi}{4} C_a \rho_w \sum L_\text{cyl} D_\text{cyl}^2$.
 
-**Initial wake velocity** (`model.py:503-516`, Jiménez model). With the wake-strength factor $f_w$:
+**Initial wake velocity** (`model.py:506-519`, Jiménez model). With the wake-strength factor $f_w$:
 
 ```math
 V_{0,i} = \lVert V_{\text{rel},i}\rVert \Big(1 - f_w\big(1 - \sqrt{|1 - C_{T,i}|}\big)\Big)\ e(\phi_i + \xi_i),
@@ -473,7 +473,7 @@ These flags are the only discrete memory outside $x$; they only switch the power
 
 With `solver.model: axial_induction` the input is $u_i = (\psi_i, a_i)$, where $a_i$ is the axial induction factor (`set_command(axial_induction=...)`, `rollout(axial_induction_schedule=...)`; $a_i := 0$ when $V_{\text{inc},i,x} \le 3$ m/s). The other differences from `three_input`:
 - $\dot\omega_i = 0$: rotor speed is not a dynamic state (it stays at its initial value, `tsr` is 0, and the baseline controller has no effect on the plant).
-- $C_P$ and $C_T$ come from a yawed actuator disc (`act_disc_model`, `model.py:578`), scaled by $s_P$ and $s_T$:
+- $C_P$ and $C_T$ come from a yawed actuator disc (`act_disc_model`, `model.py:581`), scaled by $s_P$ and $s_T$:
 
 ```math
 C_{P,i} = s_P\,\hat C_P(a_i, \gamma_i), \qquad C_{T,i} = s_T\,\hat C_T(a_i, \gamma_i).
@@ -488,6 +488,7 @@ T_i = \tfrac12 \rho A\, C_{T,i}\,\lVert V_{\text{rel},i}\rVert^2 \cos^2\tau_i .
 ```
 
 - The `power` measure is $\eta P_i$.
+- **Induction-factor limit** (`turbine.max_axial_induction` $= a_{\max}$): commands are clipped to $[0, a_{\max}]$. `tuned_ai` sets $a_{\max}$ to its fitted greedy $a$ (0.246), so greedy is the maximum power and a larger command cannot give power the NREL 5MW does not have. Below $a_{\max}$ the power rises monotonically with $a$, so each turbine's power is controlled with `set_command(axial_induction=a, turb_idx=i)` and read back with `get_measure("power")`. With `null` (the `original` default) there is no clip.
 - **Rated-power cap** (region 3, `turbine.rated_power` $= P_r$). With a fixed $a$, the actuator-disc power grows as $V^3$, so above rated the disc runs at a lower, effective induction factor ("pitch to feather"):
 
 ```math
@@ -541,6 +542,7 @@ The FAST.Farm-tuning parameters and their values in the two profiles:
 | $c_0$, $c_1$ | `turbine.side_force_coeff`, `side_force_wake_coeff` | 0, 0 | 4.7e-4, 0.073 | 1.2e-4, 0.080 |
 | $\eta$ | `turbine.generator_efficiency` | 1 | 0.944 | 0.944 |
 | $P_r$ | `turbine.rated_power` (axial-induction model) | none (no cap) | – (baseline controller) | 5.297e6 W |
+| $a_{\max}$ | `turbine.max_axial_induction` (axial-induction model; commands clipped to $[0, a_{\max}]$) | none (no clip) | – | 0.246 (= greedy $a$) |
 | $a_\ell$ | `environment.lateral_advection` | 0 | 1.0 | 0.98 |
 | $f_w$ | `environment.init_wake_factor` | 1 | 0.764 | 0.817 |
 | $k_x$ | `environment.wake_exp_const` | 0.08 | 0.0134 | 0.0156 |

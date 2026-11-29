@@ -54,6 +54,7 @@ turbine:
   thrust_direction_factor: 0.913943467569819
   side_force_coeff: 0.00011778681585386877
   rated_power: 5296610.0
+  max_axial_induction: 0.2462422499244788
   side_force_wake_coeff: 0.07986959953707883
 environment:
   lateral_advection: 0.9766278256419043

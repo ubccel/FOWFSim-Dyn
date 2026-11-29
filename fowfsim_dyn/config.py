@@ -72,6 +72,10 @@ class TurbineConfig:
     # induction factor is lowered until P = rated_power (region 3). None: no limit (MATLAB).
     # (three_input gets region 3 from the baseline controller instead.)
     rated_power: float | None = None
+    # axial_induction model only: largest induction factor (commands are clipped to
+    # [0, max_axial_induction]). Set it to the greedy a, so greedy is the maximum power:
+    # a larger command cannot give power the turbine does not have. None: no clip (MATLAB).
+    max_axial_induction: float | None = None
 
 
 @dataclass

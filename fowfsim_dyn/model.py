@@ -120,6 +120,7 @@ class ModelParams:
     side_force_coeff: float = 0.0
     side_force_wake_coeff: float = 0.0
     rated_power: float | None = None     # W, axial_induction model only (None: no cap)
+    max_axial_induction: float | None = None   # axial_induction model only (None: no clip)
     _splines: dict = field(default_factory=dict, repr=False)
 
     def spline(self, up: int, ns: int) -> FixedKnotSpline:
@@ -207,7 +208,7 @@ def build_params(cfg: Config, ref_wind_speed: float) -> ModelParams:
         wake_superposition=env.wake_superposition,
         thrust_direction_factor=t.thrust_direction_factor,
         side_force_coeff=t.side_force_coeff, side_force_wake_coeff=t.side_force_wake_coeff,
-        rated_power=t.rated_power,
+        rated_power=t.rated_power, max_axial_induction=t.max_axial_induction,
     )
 
 
@@ -423,6 +424,8 @@ def _evaluate(x, u, wind_vel, params, preshut, wind_accel):
             out.tsr[k] = tsr
         elif params.model == "axial_induction":
             a = 0.0 if v_inc[0] <= 3 else u.axial_induction[k]
+            if params.max_axial_induction is not None:   # greedy a = maximum power
+                a = min(max(a, 0.0), params.max_axial_induction)
             cp, ct = _actuator_disc(params.act_disc_model, a, rel_yaw)
             # Extensions (neutral values reproduce MATLAB). The actuator disc already
             # carries the yaw dependence, so yaw_power_exp / yaw_thrust_exp are not used.
