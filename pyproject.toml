@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fowfsim_dyn"
+version = "0.1.0"
+description = "Python port of FOWFSim-Dyn, a low-fidelity dynamic floating offshore wind farm model (Kheirabadi & Nagamune, 2021)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "scipy",
+    "pyyaml",
+    "matplotlib",
+]
+
+[project.optional-dependencies]
+openfast = ["openfast_toolbox"]
+dev = ["pytest"]
+
+[tool.setuptools]
+packages = ["fowfsim_dyn", "fowfsim_dyn.validation", "fowfsim_dyn.live"]
+
+[tool.setuptools.package-data]
+fowfsim_dyn = ["data/*.npz", "data/profiles/*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

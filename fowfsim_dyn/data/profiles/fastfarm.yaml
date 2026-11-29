@@ -1,0 +1,93 @@
+# FAST.Farm-matching profile, written by tools/tune_fastfarm.py
+provenance:
+  status: tuned with tools/tune_fastfarm.py
+  date: '2026-11-28'
+  train_runs:
+  - lf_warm-start-cde-1x3-timeVaryingWind
+  - lf_warm-start-tpbe-1x2-timeVaryingWind
+  - no-control-1x2-steadyWind
+  - no-control-1x2-timeVaryingWind
+  - no-control-1x3-na-steadyWind
+  - no-control-1x3-na-timeVaryingWind
+  - no-control-1x3-steadyWind
+  - no-control-1x3-timeVaryingWind
+  - etc-tpbe-1x2-steadywind
+  - etc-tpbe-1x2-timevaryingwind5000
+  - greedy-1x2-rampwind2
+  - tpbe-1x2-rampwind
+  stages:
+  - cost_start: 0.64347549062671
+    cost_end: 0.0014342284019245727
+    nfev: 6
+    stage: A
+    seconds: 58
+  - cost_start: 3.1334772935832866
+    cost_end: 0.9380107667190005
+    nfev: 12
+    stage: B
+    seconds: 156
+  - cost_start: 0.0016764057324370864
+    cost_end: 0.0014999505064296468
+    nfev: 4
+    stage: A
+    seconds: 35
+  - cost_start: 0.4145468006672822
+    cost_end: 0.26163804933667956
+    nfev: 15
+    stage: C
+    seconds: 644
+  - cost_start: 2.1055872010568724
+    cost_end: 1.9126722162414966
+    nfev: 8
+    stage: D
+    seconds: 639
+  - cost_start: 0.2399038610144272
+    cost_end: 0.16662218529580988
+    nfev: 11
+    stage: C
+    seconds: 287
+  - cost_start: 1.47236157839935
+    cost_end: 1.4405086005907628
+    nfev: 6
+    stage: D
+    seconds: 450
+  - cost_start: 1.4405086005907628
+    cost_end: 0.5637365187964191
+    nfev: 10
+    stage: E
+    seconds: 323
+  - cost_start: 0.5637364841861376
+    cost_end: 0.5030357215868599
+    nfev: 10
+    stage: D
+    seconds: 573
+turbine:
+  generator_efficiency: 0.944
+  shaft_tilt_deg: 5.0
+  hub_height: 90.0
+  pitch_stiffness: 1157829789.0017877
+  cp_scale: 0.9069966256507651
+  ct_scale: 0.9670983317321329
+  yaw_power_exp: 2.380880867489912
+  yaw_thrust_exp: 3.2017851091267717
+  lin_damping_x: 35.21326893487907
+  lin_damping_y: 15538.900696631681
+  drag_scale: 1.1178140023709966
+  thrust_direction_factor: 0.9183066105787989
+  side_force_coeff: 0.000473871853758967
+  side_force_wake_coeff: 0.07294814003815527
+environment:
+  lateral_advection: 0.9999997131241883
+  init_wake_factor: 0.7641793938177568
+  wake_exp_const: 0.01342477273759449
+  gauss_std_slope: 0.019064762707682776
+  gauss_std_inter: 0.25098748004509874
+  wake_superposition: local
+quirks:
+  wake_slice_downstream_count: false
+  preshut_index_shift: false
+  clip_incident_wind: false
+  zero_wind_accel: false
+  linear_damping: false
+  overlap_upstream_radius: false
+  nan_to_zero: true

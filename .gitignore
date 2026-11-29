@@ -1,0 +1,18 @@
+*.pdf
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Simulation outputs
+outputs/
+*.pkl
+
+# Kept locally, not published
+tests/
+tools/
+plan*.md

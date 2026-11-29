@@ -1,0 +1,32 @@
+# FOWFSim-Dyn configuration matching DOFO-FOWF/dynamic_CaseCtrl/1x3.fstf.
+# Anything left out falls back to the defaults in fowfsim_dyn/config.py
+# and the chosen profile in fowfsim_dyn/data/profiles/.
+
+farm:
+  neutral_positions:        # [x, y] in m, turbine order T0, T1, ...
+    - [5.0, 0.0]
+    - [635.0, 0.0]
+    - [1265.0, 0.0]
+  initial_offsets:          # initial platform displacement (FAST.Farm PtfmSurge = 5 m)
+    - [5.0, 0.0]
+    - [5.0, 0.0]
+    - [5.0, 0.0]
+
+solver:
+  model: three_input        # yaw + pitch + generator torque (Cp/Ct tables, rotor dynamics)
+  dt_ctrl: 5.0              # one step() = ffconnect DT_Low
+  dt: 1.0                   # internal integration step
+  t_max: 5000.0
+  integrator: rk4
+
+initial:
+  wind_speed: 9.0           # used when no wind file is given
+  wind_direction: 270.0     # FLORIS convention
+  yaw_deg: 0.0
+
+# Optional: drive the free stream with the same InflowWind file as FAST.Farm
+# wind:
+#   inflow_file: D:/2_PhD_UBC/Code/DOFO-FOWF/dynamic_CaseCtrl/IW.dat
+
+# Parameter profile: "fastfarm" (default, tuned to FAST.Farm) or "matlab" (faithful port)
+profile: fastfarm

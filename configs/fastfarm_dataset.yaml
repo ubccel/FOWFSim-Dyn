@@ -1,0 +1,49 @@
+# FAST.Farm runs (ffconnect logs) used to tune and validate FOWFSim-Dyn.
+# Each source maps run names to the FAST.Farm case (.fstf) they were run with:
+# a run uses the layout whose key appears in its name as "-<key>-" (longest key first).
+
+sources:
+  - name: DOFO
+    data_dir: D:/2_PhD_UBC/Code/DOFO-FOWF/dynamic_Data
+    case_dir: D:/2_PhD_UBC/Code/DOFO-FOWF/dynamic_CaseCtrl
+    layouts:
+      1x3-na: 1x3-na.fstf
+      1x3: 1x3.fstf
+      1x2: 1x2.fstf
+  - name: ETC
+    data_dir: D:/2_PhD_UBC/Code/ETC-FOWF/Data
+    case_dir: D:/2_PhD_UBC/Code/ETC-FOWF/dynamic_CaseCtrl
+    layouts:
+      1x2: 1x2.fstf
+
+  # Live FAST.Farm + twin test runs (fowfsim_dyn.live); each run has its own case copy
+  - name: LIVE
+    data_dir: outputs/live/data
+    case_dir: outputs/live/cases
+    case_dir_per_run: true
+    layouts:
+      1x3-na: 1x3-na.fstf
+      1x3: 1x3.fstf
+      1x2: 1x2.fstf
+
+# Folders that are not FAST.Farm time series
+exclude: [surrogate_optimal_4regret, RLrun, 0figure]
+exclude_prefix: [fake-, live-smoke, example-]
+
+# Free-stream wind for runs that did not log wind_*_SI (the steady DOFO runs)
+default_wind: [10.0, 270.0]
+
+# Runs used for tuning; every other run is held out for validation
+train:
+  - no-control-1x2-steadyWind
+  - no-control-1x2-timeVaryingWind
+  - no-control-1x3-na-steadyWind
+  - no-control-1x3-na-timeVaryingWind
+  - no-control-1x3-steadyWind
+  - no-control-1x3-timeVaryingWind
+  - lf_warm-start-cde-1x3-timeVaryingWind
+  - lf_warm-start-tpbe-1x2-timeVaryingWind
+  - greedy-1x2-rampwind2
+  - tpbe-1x2-rampwind
+  - etc-tpbe-1x2-steadywind
+  - etc-tpbe-1x2-timevaryingwind5000

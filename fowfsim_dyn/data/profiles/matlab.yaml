@@ -1,0 +1,4 @@
+# MATLAB-faithful profile: the dataclass defaults in fowfsim_dyn/config.py already
+# reproduce MainScript.m / StateDerivVec (with rotor diameter 125.88 m and
+# mooring line length 970 m), so no overrides are needed.
+{}
