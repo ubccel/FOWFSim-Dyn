@@ -50,7 +50,7 @@ class FOWFSimDyn:
     # ------------------------------------------------------------------ #
     def __init__(self, config: Config | dict | str | Path | None = None, logging: bool = True,
                  profile: str | None = None, **overrides):
-        """``profile``: "fastfarm" (default, tuned to FAST.Farm) or "matlab" (faithful port)."""
+        """``profile``: "tuned" (default, fitted to FAST.Farm) or "original" (paper / MATLAB values)."""
         self.cfg: Config = load_config(config, profile=profile, **overrides)
         self.n = self.cfg.num_turbines
         self.logging = logging

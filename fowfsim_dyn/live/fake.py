@@ -2,7 +2,7 @@
 
 It mimics the ffconnect API and units (angles in rad, generator-side torque),
 so the live loop can be tested without FAST.Farm and MPI. The plant uses
-different parameters from the twin (MATLAB profile) so the comparison is not trivial.
+different parameters from the twin (original profile) so the comparison is not trivial.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ FULL_MAP_NAMES = ("power", "yaw", "pitch", "pitch_blade2", "pitch_blade3", "torq
 
 
 class FakeFastFarm:
-    def __init__(self, fstf, profile: str = "matlab"):
+    def __init__(self, fstf, profile: str = "original"):
         case = read_fstf(fstf)
         self.sim = FOWFSimDyn.from_fstf(fstf, profile=profile, logging=False)
         self.num_turbines = self.sim.num_turbines

@@ -18,7 +18,7 @@ The goal of this repository is to recreate the Python version of FOWFSim-Dyn whi
 - [Appendix](#appendix)
   - [A. Conventions and units](#a-conventions-and-units)
   - [B. Workflow](#b-workflow)
-  - [C. Extensions used by the `fastfarm` profile](#c-extensions-used-by-the-fastfarm-profile)
+  - [C. Extensions used by the `tuned` profile](#c-extensions-used-by-the-tuned-profile)
   - [D. Model equations](#d-model-equations)
     - [D.1 Setting and notation](#d1-setting-and-notation)
     - [D.2 States, inputs, disturbances, outputs](#d2-states-inputs-disturbances-outputs)
@@ -84,19 +84,21 @@ FOWFSim-Dyn started as a faithful port of the original MATLAB/Simulink code. It 
 
 ### Profiles
 
+Both profiles run the same model and physics; only the parameter values differ.
+
 | Profile | What it is |
 |---|---|
-| `fastfarm` (**default**) | Tuned to 12 FAST.Farm runs and validated on 20 held-out runs. Values are in `fowfsim_dyn/data/profiles/fastfarm.yaml`, including provenance. |
-| `matlab` | Faithful MATLAB port: every quirk on and all extensions neutral. Rotor diameter 125.88 m, line length 970 m. |
+| `tuned` (**default**) | Tuned to 12 FAST.Farm runs and validated on 20 held-out runs. Values are in `fowfsim_dyn/data/profiles/tuned.yaml`, including provenance. |
+| `original` | Paper / MATLAB values (faithful port): every quirk on and all extensions neutral. Rotor diameter 125.88 m, line length 970 m. |
 
 ```python
-FOWFSimDyn()                     # fastfarm
-FOWFSimDyn(profile="matlab")     # faithful port
+FOWFSimDyn()                     # tuned
+FOWFSimDyn(profile="original")   # faithful port
 ```
 
-In YAML, write `profile: matlab`. Any entry can still be overridden on top of a profile.
+In YAML, write `profile: original`. Any entry can still be overridden on top of a profile.
 
-The options the `fastfarm` profile changes are described in [Appendix C](#c-extensions-used-by-the-fastfarm-profile), and the model equations in state-space form are in [Appendix D](#d-model-equations).
+The options the `tuned` profile changes are described in [Appendix C](#c-extensions-used-by-the-tuned-profile), and the model equations in state-space form are in [Appendix D](#d-model-equations).
 
 ## Validation against FAST.Farm
 
@@ -106,7 +108,7 @@ Experiments were conducted to compare FOWFSim-Dyn with FAST.Farm in various wind
 
 Averages over runs, statistics after the first 200 s:
 
-| Held-out runs (20) | `matlab` | `fastfarm` |
+| Held-out runs (20) | `original` | `tuned` |
 |---|---|---|
 | Farm power, mean abs bias (free) | 9.5 % | **1.2 %** |
 | Farm power NRMSE (free) | 12.6 % | **2.7 %** |
@@ -127,7 +129,7 @@ In 8 live runs (1x2 and 1x3, steady and time-varying wind), the twin got the sig
 
 ```
 fowfsim_dyn/                config, mooring, mesh, model, spline, integrator, controller, simulator, io_openfast, flowfield
-fowfsim_dyn/data/           NREL 5MW Cp/Ct tables, parameter profiles (matlab, fastfarm)
+fowfsim_dyn/data/           NREL 5MW Cp/Ct tables, parameter profiles (original, tuned)
 fowfsim_dyn/validation/     FAST.Farm dataset, replay modes, metrics, parallel runner
 fowfsim_dyn/live/           live FAST.Farm + twin loop: case copies, yaw schedule, twin controller, stand-in plant
 configs/                    example YAML (matches DOFO 1x3.fstf), FAST.Farm dataset list
@@ -204,9 +206,9 @@ flowchart TD
    inputs (`yaw` command, applied `pitch` and `torque`). Each `step()` appends one
    dict to `log`; `save_log` pickles it and `log_array` stacks one quantity.
 
-### C. Extensions used by the `fastfarm` profile
+### C. Extensions used by the `tuned` profile
 
-All of them are neutral in the `matlab` profile. Their fitted values are listed in [D.8](#d8-parameters-and-quirks).
+All of them are neutral in the `original` profile. Their fitted values are listed in [D.8](#d8-parameters-and-quirks).
 
 | Option | Physics |
 |---|---|
@@ -237,7 +239,7 @@ This section writes FOWFSim-Dyn as a nonlinear state-space model
 
 with state $x$, control input $u$, wind disturbance $d$ and measurements $y$. Everything below is implemented in `_evaluate` in `fowfsim_dyn/model.py`; the code references are given per block.
 
-The equations are the general model: every FAST.Farm-tuning term appears as a parameter (symbols in D.8). With the `matlab` profile values they reduce to the paper / MATLAB model. The MATLAB quirks are written **off** (the `fastfarm` setting); D.8 says what each one changes. The main mode is `three_input`; `axial_induction` is in D.6.
+The equations are the general model: every FAST.Farm-tuning term appears as a parameter (symbols in D.8). With the `original` profile values they reduce to the paper / MATLAB model. The MATLAB quirks are written **off** (the `tuned` setting); D.8 says what each one changes. The main mode is `three_input`; `axial_induction` is in D.6.
 
 #### D.1 Setting and notation
 
@@ -490,7 +492,7 @@ The closed loop is a sampled-data system: the continuous plant $f$ is integrated
 
 The FAST.Farm-tuning parameters and their values in the two profiles:
 
-| Symbol | Config key | `matlab` | `fastfarm` |
+| Symbol | Config key | `original` | `tuned` |
 |---|---|---|---|
 | $s_P$, $s_T$ | `turbine.cp_scale`, `ct_scale` | 1, 1 | 0.907, 0.967 |
 | $p_P$ | `turbine.yaw_power_exp` | 3 | 2.38 |
@@ -508,7 +510,7 @@ The FAST.Farm-tuning parameters and their values in the two profiles:
 | $k_s$, $\varepsilon$ | `environment.gauss_std_slope`, `gauss_std_inter` | 0.0250, 0.396 | 0.0191, 0.251 |
 | superposition | `environment.wake_superposition` | freestream | local |
 
-The MATLAB quirks (`quirks:`; all on in `matlab`, only `nan_to_zero` on in `fastfarm`) change the equations above as follows:
+The MATLAB quirks (`quirks:`; all on in `original`, only `nan_to_zero` on in `tuned`) change the equations above as follows:
 1. Upstream wake $i$ is sampled with $P_k$ points instead of $P_i$.
 2. The upstream index shifts by one when the turbine in front shut down at the previous sample.
 3. $V_{\text{inc},k}$ is clipped componentwise to $\ge 0$.

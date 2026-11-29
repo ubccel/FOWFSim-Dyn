@@ -29,4 +29,4 @@ initial:
 #   inflow_file: D:/2_PhD_UBC/Code/DOFO-FOWF/dynamic_CaseCtrl/IW.dat
 
 # Hyperparameters profile
-profile: fastfarm           # 2 options: "fastfarm" (default, tuned to FAST.Farm) | "matlab" (faithful port)
+profile: tuned              # 2 options: "tuned" (default, fitted to FAST.Farm) | "original" (paper / MATLAB values)

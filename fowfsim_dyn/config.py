@@ -190,7 +190,7 @@ class WindConfig:
 
 @dataclass
 class Config:
-    profile: str = "matlab"              # which parameter profile the values started from
+    profile: str = "original"             # which parameter profile the values started from
     farm: FarmConfig = field(default_factory=FarmConfig)
     turbine: TurbineConfig = field(default_factory=TurbineConfig)
     mooring: MooringConfig = field(default_factory=MooringConfig)
@@ -235,12 +235,12 @@ def _update_dataclass(obj, values: dict, prefix: str = ""):
 
 
 PROFILE_DIR = Path(__file__).parent / "data" / "profiles"
-DEFAULT_PROFILE = "fastfarm"
-PROFILES = ("matlab", "fastfarm")
+DEFAULT_PROFILE = "tuned"
+PROFILES = ("original", "tuned")
 
 
 def profile_values(name: str) -> dict:
-    """Parameter overrides of a named profile (``matlab`` = the dataclass defaults)."""
+    """Parameter overrides of a named profile (``original`` = the dataclass defaults)."""
     if name not in PROFILES:
         raise ValueError(f"Unknown profile '{name}', choose from {PROFILES}")
     path = PROFILE_DIR / f"{name}.yaml"
@@ -256,8 +256,8 @@ def profile_values(name: str) -> dict:
 def load_config(source: Any = None, profile: str | None = None, **overrides) -> Config:
     """Build a ``Config`` from a YAML path, a dict, or an existing ``Config``.
 
-    Values are layered: profile (``"fastfarm"`` by default, the FAST.Farm-tuned
-    model; ``"matlab"`` reproduces the MATLAB code) < source < overrides. The
+    Values are layered: profile (``"tuned"`` by default, fitted to FAST.Farm;
+    ``"original"`` reproduces the MATLAB code) < source < overrides. The
     profile can also be given as ``profile:`` inside the YAML / dict. Keyword
     overrides are nested dicts per section, e.g.
     ``load_config("1x3.yaml", solver={"dt": 0.5})``.

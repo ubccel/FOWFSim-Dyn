@@ -1,4 +1,4 @@
-# FAST.Farm-matching profile, written by tools/tune_fastfarm.py
+# Tuned profile (fitted to FAST.Farm), written by tools/tune_fastfarm.py
 provenance:
   status: tuned with tools/tune_fastfarm.py
   date: '2026-11-28'

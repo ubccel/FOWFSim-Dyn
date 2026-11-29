@@ -1,7 +1,7 @@
 """Compare FOWFSim-Dyn with one FAST.Farm run (thin wrapper around fowfsim_dyn.validation).
 
     python compare_fastfarm.py no-control-1x3-timeVaryingWind
-    python compare_fastfarm.py greedy-1x2-rampwind --profiles fastfarm --mode synced
+    python compare_fastfarm.py greedy-1x2-rampwind --profiles tuned --mode synced
 
 Runs are looked up in configs/fastfarm_dataset.yaml (DOFO-FOWF and ETC-FOWF logs).
 """
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from fowfsim_dyn.validation import discover, replay, run_metrics  # noqa: E402
 
-COLORS = {"matlab": "tab:blue", "fastfarm": "tab:red"}
+COLORS = {"original": "tab:blue", "tuned": "tab:red"}
 SIGNALS = [("power", 1e-6, "Power [MW]", "power"), ("platform_tdx", 1, "Surge [m]", "tdx"),
            ("platform_tdy", 1, "Sway [m]", "tdy"), ("platform_rdy", 1, "Pitch [deg]", "rdy")]
 
@@ -28,7 +28,7 @@ SIGNALS = [("power", 1e-6, "Power [MW]", "power"), ("platform_tdx", 1, "Surge [m
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("case")
-    ap.add_argument("--profiles", nargs="+", default=["matlab", "fastfarm"])
+    ap.add_argument("--profiles", nargs="+", default=["original", "tuned"])
     ap.add_argument("--mode", default="free", choices=["free", "synced"])
     ap.add_argument("--out", type=Path, default=ROOT / "outputs" / "compare")
     args = ap.parse_args(argv)
