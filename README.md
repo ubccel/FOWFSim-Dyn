@@ -1,7 +1,7 @@
 # FOWFSim-Dyn
-A Python version of FOWFSim-Dyn
+A Python version of quasi-static dynamic floating offshore wind farm model FOWFSim-Dyn (MATLAB source code: https://github.com/ubccel/FOWFSimDyn1, and published journal paper: https://doi.org/10.1016/j.oceaneng.2021.109313).
 
-The original paper can be found in https://doi.org/10.1016/j.oceaneng.2021.109313, and the original MATLAB source code can be founded in https://github.com/ubccel/FOWFSimDyn1
+The integration with FAST.Farm in this repository is done by using a self-developed interface ffconnect (source code: https://github.com/ubccel/PyConnectFastFarm, and technical report: https://arxiv.org/pdf/2607.16386).
 
 The goal of this repository is to recreate the Python version of FOWFSim-Dyn while making it easy to run and integrate wind farm control for floating offshore wind farm control research.
 
@@ -278,6 +278,12 @@ For `configs/1x3.yaml`: $P_i = (32, 27, 22)$, $P = 81$, $n_x = 339$.
 | $\beta_i$ | collective blade pitch, deg | `set_command(pitch=deg)`, else baseline controller |
 | $T_{g,i}$ | generator torque, high-speed shaft, N m | `set_command(torque=)`, else baseline controller |
 | $\psi_{p,i}$ | platform yaw, rad (optional, default 0) | `set_platform_yaw` |
+
+```math
+u = \big(\psi_1..\psi_N,\ \beta_1..\beta_N,\ T_{g,1}..T_{g,N},\ \psi_{p,1}..\psi_{p,N}\big) \in \mathbb{R}^{n_u},\qquad n_u = 4N .
+```
+
+$\psi_{p,i}$ is optional and 0 by default; without it, $n_u = 3N$.
 
 $u$ is held constant (zero-order hold) over each integration substep $\Delta$ (`solver.dt`, adjusted so that a whole number of substeps fits in `dt_ctrl`).
 
