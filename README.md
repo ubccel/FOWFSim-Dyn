@@ -1,12 +1,34 @@
 # FOWFSim-Dyn
 A Python version of FOWFSim-Dyn
 
-The original paper can be found in https://doi.org/10.1016/j.oceaneng.2021.109313
-The downloaded version of this code can be found in FOWFSim-Dyn.pdf
-
-The original MATLAB source code can be founded in "D:\2_PhD_UBC\Code\FOWFSimDyn1" or https://github.com/ubccel/FOWFSimDyn1
+The original paper can be found in https://doi.org/10.1016/j.oceaneng.2021.109313, and the original MATLAB source code can be founded in https://github.com/ubccel/FOWFSimDyn1
 
 The goal of this repository is to recreate the Python version of FOWFSim-Dyn while making it easy to run and integrate wind farm control for floating offshore wind farm control research.
+
+## Contents
+
+- [Install](#install)
+- [Quick start](#quick-start)
+- [Model](#model)
+  - [Profiles](#profiles)
+- [Validation against FAST.Farm](#validation-against-fastfarm)
+  - [Results](#results)
+- [Live test: FAST.Farm + twin in the loop](#live-test-fastfarm--twin-in-the-loop)
+- [Layout](#layout)
+- [Appendix](#appendix)
+  - [A. Conventions and units](#a-conventions-and-units)
+  - [B. Workflow](#b-workflow)
+  - [C. Extensions used by the `fastfarm` profile](#c-extensions-used-by-the-fastfarm-profile)
+  - [D. Model equations](#d-model-equations)
+    - [D.1 Setting and notation](#d1-setting-and-notation)
+    - [D.2 States, inputs, disturbances, outputs](#d2-states-inputs-disturbances-outputs)
+    - [D.3 State equation f](#d3-state-equation-f)
+    - [D.4 Algebraic maps inside f](#d4-algebraic-maps-inside-f)
+    - [D.5 Output map g](#d5-output-map-g)
+    - [D.6 Axial-induction mode](#d6-axial-induction-mode)
+    - [D.7 Baseline controller (closed loop)](#d7-baseline-controller-closed-loop)
+    - [D.8 Parameters and quirks](#d8-parameters-and-quirks)
+    - [D.9 Remarks for control and optimisation](#d9-remarks-for-control-and-optimisation)
 
 ---
 
@@ -32,7 +54,7 @@ sim.get_measure("power")            # (N,) W, current values
 sim.log_array("platform_tdx")       # (steps, N) history
 ```
 
-**Step by step, like ffconnect.**
+**Step by step, like FAST.Farm + ffconnect.**
 
 ```python
 sim = FOWFSimDyn.from_fstf("DOFO-FOWF/dynamic_CaseCtrl/1x3.fstf")   # layout, DT_Low, TMax, IW.dat
@@ -56,29 +78,9 @@ snap = twin.get_state(); twin.set_state(snap); other = twin.copy()
 
 `sync` only overwrites the turbine states. The wakes are not measured, so they keep propagating inside the twin.
 
-## Conventions and units
-
-| Quantity | Convention |
-|---|---|
-| Wind direction | FLORIS convention, deg (270 = flow towards +x). InflowWind direction `d` maps to `270 + d`. |
-| Yaw | Deg in commands and logs, rad in `get_measure("yaw")` (as ffconnect). Positive counter-clockwise from +x, the same as OpenFAST `NacYaw`. |
-| Torque | Generator (HSS) side, N m, as in ffconnect. The model multiplies it by the gearbox ratio (97). |
-| Platform displacement | `platform_tdx/tdy` are relative to each turbine's neutral position (the `.fstf` `WT_X`, `WT_Y`), as in FAST.Farm. |
-| Turbine index | `T0, T1, ...` follow your YAML / `.fstf` order. Internally turbines are sorted upstream to downstream. |
-
-**Measures** (`get_measure`) use ffconnect names where they overlap:
-- `power`, `yaw`, `pitch`, `torque`, `rotor_speed`, `generator_speed`;
-- `platform_tdx/tdy/tvx/tvy`;
-- `wind_speed`, `wind_direction`;
-- twin-only extras: `thrust`, `ct`, `cp`, `tsr`, `incident_wind_x/y`, `shutdown`, `abs_position_x/y`, `mooring_force_x/y`.
-
 ## Model
 
-FOWFSim-Dyn started as a faithful port of the MATLAB/Simulink code:
-- `MainScript.m`: the mooring lookup table and the wake mesh;
-- the `StateDerivVec` MATLAB Function block: the state derivatives.
-
-It was then extended and tuned to match FAST.Farm. It runs in the 3-input mode: yaw + pitch + generator torque, with Cp/Ct from the NREL 5MW λ–β tables and rotor-speed dynamics. Pitch and torque that you don't command come from a built-in NREL 5MW baseline controller (OC3-Hywind variant), like DISCON in FAST.Farm. The paper's axial-induction mode is available with `solver.model: axial_induction`.
+FOWFSim-Dyn started as a faithful port of the original MATLAB/Simulink code. It was then extended and tuned to match FAST.Farm. It runs in the 3-input mode: yaw + pitch + generator torque, with Cp/Ct from the NREL 5MW λ–β tables and rotor-speed dynamics. Pitch and torque fine-tuning using a built-in NREL 5MW baseline controller (OC3-Hywind variant), like DISCON in FAST.Farm. The paper's axial-induction mode is available with `solver.model: axial_induction`.
 
 ### Profiles
 
@@ -94,9 +96,117 @@ FOWFSimDyn(profile="matlab")     # faithful port
 
 In YAML, write `profile: matlab`. Any entry can still be overridden on top of a profile.
 
-### Extensions used by the `fastfarm` profile
+The options the `fastfarm` profile changes are described in [Appendix C](#c-extensions-used-by-the-fastfarm-profile), and the model equations in state-space form are in [Appendix D](#d-model-equations).
 
-All of them are neutral in the `matlab` profile.
+## Validation against FAST.Farm
+
+Experiments were conducted to compare FOWFSim-Dyn with FAST.Farm in various wind conditions and wind farm configurations.
+
+### Results
+
+Averages over runs, statistics after the first 200 s:
+
+| Held-out runs (20) | `matlab` | `fastfarm` |
+|---|---|---|
+| Farm power, mean abs bias (free) | 9.5 % | **1.2 %** |
+| Farm power NRMSE (free) | 12.6 % | **2.7 %** |
+| Surge, mean abs bias (free) | 4.0 m | **0.6 m** |
+| Sway RMSE (free) | 32.4 m | **4.9 m** |
+| Platform pitch, mean abs bias | 2.25° (not modelled) | **0.06°** |
+| Farm-power RMSE of 120 s rollouts | 1.13 MW | **0.14 MW** |
+
+The training runs give similar numbers (3.3 % farm-power NRMSE, 4.4 m sway RMSE, 0.14 MW rollout error), so the fit generalises.
+
+## Live test: FAST.Farm + twin in the loop
+
+`fowfsim_dyn.live.run_live` runs FAST.Farm through ffconnect with two twins in the loop: a **free** twin that is never corrected, and a **synced** twin that is synced to the FAST.Farm measurements every step and makes 120 s rollout predictions.
+
+In 8 live runs (1x2 and 1x3, steady and time-varying wind), the twin got the sign of the per-turbine power change after a yaw step right 95 % of the time while running roughly 30–100× faster than FAST.Farm. A yaw controller built on twin rollouts gained 29–37 % farm power over no control, on par with the DOFO controllers.
+
+## Layout
+
+```
+fowfsim_dyn/                config, mooring, mesh, model, spline, integrator, controller, simulator, io_openfast, flowfield
+fowfsim_dyn/data/           NREL 5MW Cp/Ct tables, parameter profiles (matlab, fastfarm)
+fowfsim_dyn/validation/     FAST.Farm dataset, replay modes, metrics, parallel runner
+fowfsim_dyn/live/           live FAST.Farm + twin loop: case copies, yaw schedule, twin controller, stand-in plant
+configs/                    example YAML (matches DOFO 1x3.fstf), FAST.Farm dataset list
+run_standalone.py           example: one-line run, plots and flow snapshot
+digital_twin_loop.py        example: FAST.Farm (ffconnect) + twin loop (--fake to try without FAST.Farm)
+compare_fastfarm.py         example: replay one FAST.Farm run in both profiles
+```
+
+## Appendix
+
+Technical details: conventions, the internal workflow, the FAST.Farm extensions and the model equations.
+
+### A. Conventions and units
+
+| Quantity | Convention |
+|---|---|
+| Wind direction | FLORIS convention, deg (270 = flow towards +x). InflowWind direction `d` maps to `270 + d`. |
+| Yaw | Deg in commands and logs, rad in `get_measure("yaw")` (as ffconnect). Positive counter-clockwise from +x, the same as OpenFAST `NacYaw`. |
+| Torque | Generator (HSS) side, N m, as in ffconnect. The model multiplies it by the gearbox ratio (97). |
+| Platform displacement | `platform_tdx/tdy` are relative to each turbine's neutral position (the `.fstf` `WT_X`, `WT_Y`), as in FAST.Farm. |
+| Turbine index | `T0, T1, ...` follow your YAML / `.fstf` order. Internally turbines are sorted upstream to downstream. |
+
+**Measures** (`get_measure`) use ffconnect names where they overlap:
+- `power`, `yaw`, `pitch`, `torque`, `rotor_speed`, `generator_speed`;
+- `platform_tdx/tdy/tvx/tvy`;
+- `wind_speed`, `wind_direction`;
+- twin-only extras: `thrust`, `ct`, `cp`, `tsr`, `incident_wind_x/y`, `shutdown`, `abs_position_x/y`, `mooring_force_x/y`.
+
+### B. Workflow
+
+How a run flows from input to output. The loop has the same shape as
+`ffconnect.FastFarmInterface`, and internally the model runs in upstream-first
+turbine order while every user-facing array is in the YAML / `.fstf` order.
+
+```mermaid
+flowchart TD
+    A["Input: configs/1x3.yaml / .fstf / dict"] --> B["load_config<br/>profile &lt; source &lt; overrides<br/>(config.py)"]
+    B --> C["FOWFSimDyn / from_yaml / from_fstf<br/>(simulator.py)"]
+    C --> D["init()<br/>build_params + initial_state<br/>(model.py, mesh.py, mooring.py)"]
+    D --> E{"time loop: run() / step()"}
+    E --> F["set_wind / set_command<br/>+ WindProfile (io_openfast.py)"]
+    F --> G["_resolve_inputs<br/>commands + baseline controller (controller.py)"]
+    G --> H["evaluate()<br/>StateDerivVec port: wakes, aero, platform, rotor (model.py)"]
+    H --> I["integrator rk4 / ode3 / euler (integrator.py)"]
+    I --> J["Outputs + log (one dict per control step)"]
+    J --> E
+    J --> K["get_measure / save_log / log_array"]
+```
+
+1. **Configuration.** `FOWFSimDyn(config, profile=..., **overrides)` goes through
+   `load_config`, which layers `profile < source < overrides` (`config.py:256`).
+   `from_fstf` additionally reads the layout, `DT_Low`, `TMax`, the InflowWind
+   file and each turbine's initial conditions (`simulator.py:67`).
+2. **Initialisation.** `init()` (`simulator.py:136`) picks the starting wind
+   (InflowWind profile at t = 0, otherwise `initial`), calls `build_params`
+   (turbine order, wake mesh, mooring table, NREL 5MW Cp/Ct table, wake-expansion
+   rate) (`model.py:154`), and sets the initial rotor speed: `initial.rotor_speed`
+   if given (e.g. from the `.fstf` ElastoDyn files), otherwise optimal TSR capped
+   at rated. It then calls `initial_state` (platforms at neutral position +
+   `initial_offsets` with zero velocity, wake seeded along the wind)
+   (`model.py:230`), resets the baseline controller and clears the log.
+3. **Stepping.** Each control interval `dt_ctrl` is split into `dt` substeps. Per
+   substep, `_resolve_inputs` merges the yaw / pitch / torque commands with the
+   baseline controller (`simulator.py:297`), `evaluate()` computes `(xdot, outputs)`
+   as a port of the MATLAB `StateDerivVec` (`model.py:289`), and the integrator
+   advances the state.
+4. **Outputs.** After the substeps, `step()` calls `_update_outputs()`
+   (`simulator.py:340`), which runs `evaluate` once more at the new state and
+   stores its `Outputs` (power, Cp/Ct, TSR, thrust, mooring force, incident / hub
+   wind, platform pitch, shutdown). `get_measure` (`simulator.py:354`) returns
+   ffconnect names and units in user turbine order, built from three sources:
+   `Outputs` (e.g. `power` × generator efficiency, `wind_speed`, `thrust`), the
+   state vector (`platform_tdx/tdy/tvx/tvy`, `rotor_speed`), and the held / applied
+   inputs (`yaw` command, applied `pitch` and `torque`). Each `step()` appends one
+   dict to `log`; `save_log` pickles it and `log_array` stacks one quantity.
+
+### C. Extensions used by the `fastfarm` profile
+
+All of them are neutral in the `matlab` profile. Their fitted values are listed in [D.8](#d8-parameters-and-quirks).
 
 | Option | Physics |
 |---|---|
@@ -117,125 +227,308 @@ There is also a new measure, `hub_wind_speed`: the Gaussian wake profile evaluat
 
 `sim.set_platform_yaw(rad)` (or `sync` with `platform_yaw` in `fields` and a `platform_rdz` measurement) rotates the fairleads in the mooring model. It is off by default. Feeding FAST.Farm's measured platform yaw this way did not change the sway match.
 
-### MATLAB quirks
+### D. Model equations
 
-Each quirk is tagged `MATLAB-QUIRK` in `fowfsim_dyn/model.py` and switched under `quirks:` in the config. All are on in the `matlab` profile; in `fastfarm` only `nan_to_zero` is on.
+This section writes FOWFSim-Dyn as a nonlinear state-space model
 
-| Flag | MATLAB behaviour |
-|---|---|
-| `wake_slice_downstream_count` | upstream wake data sliced with the downstream turbine's point count |
-| `preshut_index_shift` | upstream index shifted when the turbine in front is shut down |
-| `clip_incident_wind` | downstream incident wind components clipped to >= 0 |
-| `zero_wind_accel` | free-stream acceleration term set to 0 |
-| `linear_damping` | extra −1e6·v platform damping (not in the paper) |
-| `overlap_upstream_radius` | overlap-integral lower bound uses the upstream rotor radius |
-| `nan_to_zero` | NaN/Inf replaced by 0 |
-
-## Validation against FAST.Farm
-
-### Data
-
-There are 32 FAST.Farm (ffconnect) runs, listed in `configs/fastfarm_dataset.yaml`:
-- `DOFO-FOWF/dynamic_Data`: 23 runs of 1x2, 1x3 and 1x3-na layouts with 5 s steps, steady or time-varying wind, and no-control or yaw-controlled operation (up to ±27°).
-- `ETC-FOWF/Data`: 9 runs of 1x2 with 10 s steps, including ramp wind-direction changes of ±10° and runs up to 9000 s.
-
-12 runs are used for tuning and the other 20 are held out.
-
-### Comparing with a FAST.Farm run
-
-```powershell
-python compare_fastfarm.py <run name>    # replay one logged FAST.Farm run, overlay plot of both profiles
+```math
+\dot x = f(x, u, d), \qquad y = g(x, u, d),
 ```
 
-The batch validation and tuning scripts used to produce the results below are kept outside this repository. They are built on `fowfsim_dyn.validation` (dataset discovery, replay, metrics, parallel runner).
+with state $x$, control input $u$, wind disturbance $d$ and measurements $y$. Everything below is implemented in `_evaluate` in `fowfsim_dyn/model.py`; the code references are given per block.
 
-Replay modes (`fowfsim_dyn.validation.replay`):
+The equations are the general model: every FAST.Farm-tuning term appears as a parameter (symbols in D.8). With the `matlab` profile values they reduce to the paper / MATLAB model. The MATLAB quirks are written **off** (the `fastfarm` setting); D.8 says what each one changes. The main mode is `three_input`; `axial_induction` is in D.6.
 
-| Mode | What it does |
-|---|---|
-| `free` | Same wind and yaw as FAST.Farm; the twin's platforms move freely |
-| `synced` | Digital-twin mode: synced to the measured platform position/velocity and yaw after each step |
-| `rollout` | Every 12 steps, the synced twin predicts 24 steps ahead with the logged yaw |
+#### D.1 Setting and notation
 
-### Results
+- Horizontal plane only: each platform moves in surge and sway ($x$, $y$). Heave, roll, yaw and pitch are not states; platform pitch enters only quasi-statically (D.4).
+- $N$ turbines, indexed **upstream-first** ($i = 1$ most upstream, sorted by neutral $x$ position; `mesh.upstream_order`). The user-facing API reorders everything back to the YAML / `.fstf` order.
+- Free stream $V_\infty = U\,n_\infty$, $n_\infty = [\cos\theta_\infty,\ \sin\theta_\infty]^\top$, with $\theta_\infty = 270^\circ - \text{dir}_\text{FLORIS}$.
+- Rotor diameter $D_r$, radius $R = D_r/2$, area $A = \pi D_r^2/4$, rotor-side inertia $J$, gearbox ratio $G$, air density $\rho$.
+- $e(\alpha) = [\cos\alpha,\ \sin\alpha]^\top$ and $e^\perp(\alpha) = [-\sin\alpha,\ \cos\alpha]^\top$.
 
-Averages over runs, statistics after the first 200 s:
+#### D.2 States, inputs, disturbances, outputs
 
-| Held-out runs (20) | `matlab` | `fastfarm` |
+**State.** For each turbine $i$:
+
+| Symbol | Size | Meaning |
 |---|---|---|
-| Farm power, mean abs bias (free) | 9.5 % | **1.2 %** |
-| Farm power NRMSE (free) | 12.6 % | **2.7 %** |
-| Surge, mean abs bias (free) | 4.0 m | **0.6 m** |
-| Sway RMSE (free) | 32.4 m | **4.9 m** |
-| Platform pitch, mean abs bias | 2.25° (not modelled) | **0.06°** |
-| Farm-power RMSE of 120 s rollouts | 1.13 MW | **0.14 MW** |
+| $r_i$ | 2 | platform position, global frame, m |
+| $\dot r_i$ | 2 | platform velocity, m/s |
+| $\hat y_{ij}$ | 1 per wake point | lateral offset of the wake centreline from $r_{i,y}$, m |
+| $\hat V_{ij}$ | 2 per wake point | wake velocity relative to platform $i$, m/s |
+| $D_{ij}$ | 1 per wake point | wake diameter, m |
+| $\omega_i$ | 1 | rotor speed (low-speed shaft), rad/s |
 
-The training runs give similar numbers (3.3 % farm-power NRMSE, 4.4 m sway RMSE, 0.14 MW rollout error), so the fit generalises.
+Wake point $j = 1,\dots,P_i$ sits at a fixed downstream distance $\hat x_{ij}$ behind the **current** position of platform $i$, so the wake mesh moves with the platform. The mesh (`mesh.wake_point_positions`) covers $2(x_{\max}-x_{\min}) + 7D_r - (x_i - x_1)$ with elements of about $1D_r$, followed by 4 elements that halve in length.
 
-Upstream-turbine power bias is 1–3 %. The largest remaining errors are still at the third in-line turbine of the 1x3 layout:
-- its power is off by −10 % to +18 % depending on the run (was −16 % to +23 %);
-- its sway RMSE is 3–18 m (was 5–25 m).
-
-With platforms synced to FAST.Farm its power error halves, so the remaining part comes mostly from where it sits relative to two overlapping wakes. A 5000 s 1x3 run takes about 8–10 s.
-
-## Live test: FAST.Farm + twin in the loop
-
-`fowfsim_dyn.live.run_live` runs FAST.Farm through ffconnect (under `mpiexec`) with two twins in the loop:
-- a **free** twin, which is never corrected;
-- a **synced** twin, which is synced to the FAST.Farm measurements every step and makes 120 s rollout predictions.
-
-Each run uses a private copy of the DOFO case in `outputs/live/cases/`; the DOFO folder is never edited. Two modes are available:
-- *shadow*: a prescribed yaw schedule;
-- *twinctrl*: twin rollouts choose the yaw.
-
-```powershell
-conda activate ffconnect
-mpiexec -n 1 python digital_twin_loop.py --mode twinctrl --layout 1x3 --wind timeVaryingWind --tmax 5000
-python digital_twin_loop.py --fake        # same loop with FOWFSim-Dyn standing in for FAST.Farm
+```math
+x = \big(r_1..r_N,\ \dot r_1..\dot r_N,\ \{\hat y_{ij}, \hat V_{ij}, D_{ij}\}_{i,j},\ \omega_1..\omega_N\big) \in \mathbb{R}^{n_x},\qquad n_x = 5N + 4P,\quad P = \textstyle\sum_i P_i .
 ```
 
-FAST.Farm needs the env's `Library\bin` on `PATH` (activate the env). Without it, FAST.Farm exits at once and ffconnect waits forever. The batch scripts used for the 12 live runs below are kept outside this repository.
+For `configs/1x3.yaml`: $P_i = (32, 27, 22)$, $P = 81$, $n_x = 339$.
 
-### Results
+**Input.** For each turbine $i$:
 
-8 runs: 1x2 and 1x3, steady 10 m/s for 1500 s and time-varying wind for 5000 s, shadow and twinctrl. Judged against the agreed bar: does the twin *roughly approximate* FAST.Farm?
+| Symbol | Meaning | API |
+|---|---|---|
+| $\psi_i$ | nacelle yaw, rad, counter-clockwise from $+x$ | `set_command(yaw=deg)` |
+| $\beta_i$ | collective blade pitch, deg | `set_command(pitch=deg)`, else baseline controller |
+| $T_{g,i}$ | generator torque, high-speed shaft, N m | `set_command(torque=)`, else baseline controller |
+| $\psi_{p,i}$ | platform yaw, rad (optional, default 0) | `set_platform_yaw` |
 
-- **Coupling:** all 8 runs finished with no hang or NaN. The twin takes 0.03–0.06 s per 5 s step against FAST.Farm's 1.6–2.9 s; the twin controller adds 0.1–0.4 s per step.
-- **Trends:** for each yaw step in the shadow runs, the twin gets the **sign of the per-turbine power change right 95 %** of the time (86 changes > 50 kW). The correlation is **0.90** and the median magnitude ratio 0.87. The sign of the sway change is right **94 %** of the time.
-- **Level:**
-  - free-twin farm power is within ±6 % of FAST.Farm (NRMSE 2.6–7.8 %);
-  - upstream turbines are within 1 %;
-  - waked turbines are 9–15 % low in the shadow runs;
-  - surge bias is under 2.5 m.
-  - 120 s rollout farm-power RMSE is 0.05–0.16 MW under twin control, and 0.28–0.50 MW under the shadow schedule, where 15–30° yaw steps fall inside the horizon.
-- **Turbine controller** (first check against DISCON; there is no pitch activity at 9–10 m/s): rotor speed within 0.2–4.5 %, generator torque within 1–14 %. FAST.Farm power = 0.944 × torque × generator speed, which confirms the generator efficiency.
-- **Closed loop, first controller** (`optimise: upstream`, last turbine held at 0°, 300 s look-ahead):
-  - +16–31 % farm power over the no-control runs;
-  - 1–11 % below the DOFO controllers (cde/tpbe/opbe).
-- **Closed loop, extended controller** (the default: all turbines, 600 s look-ahead, two coordinate-descent passes, rollouts with one 5 s step per control step):
-  - +29–37 % over no-control, on par with the DOFO controllers;
-  - it finds the same opposite-sign yaw pattern;
-  - the twin tracks FAST.Farm closely under it: free-twin farm-power NRMSE 1.3–4.4 %, 120 s rollout RMSE 0.06–0.26 MW.
+$u$ is held constant (zero-order hold) over each integration substep $\Delta$ (`solver.dt`, adjusted so that a whole number of substeps fits in `dt_ctrl`).
 
-  Farm power in MW, mean over the window:
+**Disturbance.** $d = (V_\infty, \dot V_\infty)$: the free-stream wind vector from `set_wind` or the InflowWind profile, and its rate of change (finite difference over the substep).
 
-  | Case (window) | No control | First twin controller | Extended twin controller | Best DOFO controller |
-  |---|---|---|---|---|
-  | 1x2 steady (200–1000 s) | 4.39 | 5.10 | **5.68** | 5.76 (tpbe) |
-  | 1x3 steady (200–1000 s) | 5.67 | 7.26 | **7.33** | 7.61 (cde) |
-  | 1x2 time-varying (200–5000 s) | 3.76 | 4.75 | **5.15** | 5.13 (tpbe) |
-  | 1x3 time-varying (200–5000 s) | 4.93 | 6.41 | **6.77** | 6.87 (cde) |
-- **Weak spots:** the most downstream turbine's sway (RMSE up to 22 m), and under-predicted power gains for some large wake-steering steps.
+**Output.** The ffconnect measures, listed in D.5.
 
-## Layout
+#### D.3 State equation f
 
+**Platform translation** (`model.py:448-462`), for each $i$:
+
+```math
+\frac{d}{dt} r_i = \dot r_i, \qquad
+M\,\ddot r_i = \mu \left( F^{T}_i + F^{S}_i + F^{M}_i + F^{D}_i + F^{L}_i \right),
 ```
-fowfsim_dyn/        config, mooring, mesh, model, spline, integrator, controller, simulator, io_openfast, flowfield
-fowfsim_dyn/data/   NREL 5MW Cp/Ct tables, parameter profiles (matlab, fastfarm)
-fowfsim_dyn/validation/  FAST.Farm dataset, replay modes, metrics, parallel runner
-fowfsim_dyn/live/   live FAST.Farm + twin loop: case copies, yaw schedule, twin controller, stand-in plant
-configs/            example YAML (matches DOFO 1x3.fstf), FAST.Farm dataset list
-run_standalone.py   example: one-line run, plots and flow snapshot
-digital_twin_loop.py  example: FAST.Farm (ffconnect) + twin loop (--fake to try without FAST.Farm)
-compare_fastfarm.py example: replay one FAST.Farm run in both profiles
+
+with $M = m + s_a m_a$ (structural plus added mass) and $\mu \in \{0, 1\}$ (`solver.turb_motion`; 0 locks the platforms). The forces are thrust, rotor side force, mooring, quadratic drag and linear damping (D.4).
+
+**Rotor speed** (`model.py:395-418`):
+
+```math
+J\,\dot\omega_i = \frac{\tfrac12 \rho A\, V_{n,i}^3\, C_{P,i}}{\omega_i} - G\,T_{g,i} .
 ```
+
+The first term is the aerodynamic torque; $V_{n,i}$ and $C_{P,i}$ are given in D.4.
+
+**Wake** (`model.py:487-523`). Each wake is a 1-D advection PDE in the downstream coordinate $\hat x$:
+
+```math
+\begin{aligned}
+\partial_t \hat y &= V_\text{lat} - U_{p,i}\,\partial_{\hat x} \hat y, \\
+\partial_t \hat V &= \dot V_\infty - \ddot r_i - U_{p,i}\,\partial_{\hat x} \hat V + \frac{2 k_t}{D}\big(V_\infty - \dot r_i - \hat V\big), \\
+\partial_t D &= k_t - U_{p,i}\,\partial_{\hat x} D,
+\end{aligned}
+```
+
+with
+
+```math
+U_{p,i} = V_{\infty,x} - \dot r_{i,x}, \qquad
+V_\text{lat} = (1 - a_\ell)\,\hat V_y + a_\ell\,(V_{\infty,y} - \dot r_{i,y}), \qquad
+k_t = k_x\,U_\text{ref}.
+```
+
+- $U_{p,i}$ is the advection speed relative to the moving platform.
+- The recovery term $\frac{2k_t}{D}(\cdot)$ relaxes the wake towards the free stream.
+- $k_t$ is the diameter growth rate. $U_\text{ref}$ is `environment.ref_wind_speed`, or the wind speed at `init()` when that is unset.
+
+The boundary condition at the rotor ($\hat x = 0$) is $(\hat y, \hat V, D) = (0,\ V_{0,i},\ D_r)$, where $V_{0,i}$ is the initial wake velocity (D.4). The equations are discretised by the method of lines on the mesh $\hat x_{i1} < \dots < \hat x_{iP_i}$, with $\hat x_{i0} = 0$ taking the boundary values:
+
+```math
+\partial_{\hat x} q \big|_j \approx \frac{q_{j+c} - q_{j-1}}{\hat x_{j+c} - \hat x_{j-1}}, \quad j < P_i, \qquad
+\partial_{\hat x} q \big|_{P_i} \approx \frac{q_{P_i} - q_{P_i-1}}{\hat x_{P_i} - \hat x_{P_i-1}},
+```
+
+where $c = 1$ gives central differences and $c = 0$ gives upwind differences (`solver.central_diff`). The $\ddot r_i$ in the wake equation is the platform acceleration from the first block, so the state equation is explicit.
+
+#### D.4 Algebraic maps inside f
+
+These are evaluated turbine by turbine, upstream first. Turbine $k$ only uses quantities of turbines $i < k$, so the coupling is lower-triangular and there is no algebraic loop.
+
+**Incident wind** (`model.py:324-383`). Turbine 1 sees $V_{\text{inc},1} = V_\infty$. For $k > 1$, each upstream turbine $i < k$ with $\Delta x_{ki} = r_{k,x} - r_{i,x} \ge 0$ contributes as follows.
+
+1. Sample wake $i$ at $\Delta x_{ki}$ with a not-a-knot cubic spline through the boundary point and the wake points. This gives the absolute centreline position, velocity and diameter:
+
+```math
+y_w = r_{i,y} + \hat y(\Delta x_{ki}), \qquad V_w = \dot r_i + \hat V(\Delta x_{ki}), \qquad D_w = D(\Delta x_{ki}).
+```
+
+2. Compute the lateral offset $\delta_{ki} = |y_w - r_{k,y}|$, the Gaussian width $b_{ki} = k_s\,\Delta x_{ki} + \varepsilon\,D_r$, and the deficit amplitude
+
+```math
+a_{ki} = \tfrac12 \Big(\frac{D_w}{2 b_{ki}}\Big)^2 \big(V_\text{ref} - V_w\big),\qquad
+V_\text{ref} = \begin{cases} V_\infty & \text{freestream superposition} \\ \lVert V_{\text{inc},i} \rVert\, n_\infty & \text{local superposition } (a_{ki} := 0 \text{ if } a_{ki}\cdot n_\infty < 0) \end{cases}
+```
+
+3. Average over the rotor disc. If $\delta_{ki} \ge R + D_w/2$, the wake misses the rotor and $\bar V_{ki} = V_\infty$. Otherwise
+
+```math
+\bar V_{ki} = \frac{1}{A} \int_{\max(\delta_{ki} - R,\,0)}^{\delta_{ki} + R} r\,\Theta(r;\delta_{ki}, R)\,\Big(V_\infty - a_{ki}\, e^{-r^2/(2 b_{ki}^2)}\Big)\,dr ,
+```
+
+where $\Theta$ is the arc angle of the circle of radius $r$ around the wake centre that lies inside the rotor (`angle_overlap`). The integral uses a 10-point trapezoid rule.
+
+4. Combine the deficits by root sum of squares along the wind:
+
+```math
+V_{\text{inc},k} = \Big(U - \sqrt{\textstyle\sum_{i<k} \big(U - \bar V_{ki}\cdot n_\infty\big)^2}\Big)\, n_\infty .
+```
+
+**Rotor aerodynamics** (`model.py:385-419`). The relative wind, its angle and the relative yaw are
+
+```math
+V_{\text{rel},i} = V_{\text{inc},i} - \dot r_i, \qquad
+\phi_i = \arctan\frac{V_{\text{rel},i,y}}{V_{\text{rel},i,x}}, \qquad
+\gamma_i = \psi_i - \phi_i .
+```
+
+The rotor-normal wind combines a yaw loss with exponent $p_P$ and a tilt loss with $\tau_i = \tau_0 + \vartheta_i$:
+
+```math
+V_{n,i} = \lVert V_{\text{rel},i} \rVert\ \text{sgn}(\cos\gamma_i)\,|\cos\gamma_i|^{p_P/3}\,\cos\tau_i ,
+\qquad
+\lambda_i = \frac{\omega_i R}{V_{n,i}},
+\qquad
+C_{P,i} = s_P\,\text{Cp}(\lambda_i, \beta_i), \quad C_{T,i} = s_T\,\text{Ct}(\lambda_i, \beta_i).
+```
+
+Here Cp and Ct are the NREL 5MW $\lambda$–$\beta$ tables, interpolated bilinearly. The quasi-static platform pitch is
+
+```math
+\vartheta_i = \frac{h\,T_{0,i}}{K_\vartheta}, \qquad T_{0,i} = \tfrac12 \rho A\, s_T\,\text{Ct}(\lambda_{0,i}, \beta_i)\,\lVert V_{\text{rel},i}\rVert^2 |\cos\gamma_i|^{p_T},
+```
+
+where $\lambda_{0,i}$ is the tip-speed ratio computed with $\tau = \tau_0$. With no $K_\vartheta$ set, $\vartheta_i = 0$.
+
+**Forces on the platform** (`model.py:427-462`). Thrust:
+
+```math
+F^{T}_i = T_i\ e\big(\phi_i + f_d(\psi_i - \phi_i)\big), \qquad
+T_i = \tfrac12 \rho A\, C_{T,i}\,\lVert V_{\text{rel},i}\rVert^2\,|\cos\gamma_i|^{p_T} \cos^2\tau_i .
+```
+
+$f_d = 1$ puts the force on the rotor axis; $f_d < 1$ turns it towards the relative wind. The side force, the mooring force and the hydrodynamic forces are
+
+```math
+\begin{aligned}
+F^{S}_i &= \big(c_0 + c_1 \max(0,\ 1 - \lVert V_{\text{inc},i}\rVert / U)\big)\, T_i\ e^\perp(\psi_i), \\
+F^{M}_i &= -\sum_{l=1}^{3} H\big(\lVert d_{il}\rVert\big)\,\frac{d_{il}}{\lVert d_{il}\rVert},
+\qquad d_{il} = r_i + \mathcal R(\psi_{p,i})\, f_l - a_{il}, \\
+F^{D}_i &= -s_d\,c_d\,\lVert \dot r_i\rVert\,\dot r_i ,
+\qquad c_d = \tfrac12 \rho_w \textstyle\sum_\text{cyl} C_d\,D_\text{cyl}\,L_\text{cyl}, \\
+F^{L}_i &= -\text{diag}(b_x, b_y)\,\dot r_i .
+\end{aligned}
+```
+
+In the mooring force:
+- $f_l = R_f\,e(\alpha_l)$ are the fairleads relative to the centre of gravity, at $\alpha_l = 60^\circ, 180^\circ, 300^\circ$;
+- $a_{il} = r_{0,i} + R_a\,e(\alpha_l)$ are the anchors around the neutral position $r_{0,i}$;
+- $\mathcal R$ is a rotation matrix;
+- $H(\cdot)$ is the horizontal fairlead tension of a quasi-static elastic catenary with seabed friction. It is solved once in `mooring.py`, tabulated against the fairlead–anchor distance and interpolated with a cubic spline.
+
+In the drag term, $c_d$ sums the 1 middle and 3+3 top/bottom cylinders of the OC4 semi-submersible. The added mass is $m_a = \frac{\pi}{4} C_a \rho_w \sum L_\text{cyl} D_\text{cyl}^2$.
+
+**Initial wake velocity** (`model.py:472-485`, Jiménez model). With the wake-strength factor $f_w$:
+
+```math
+V_{0,i} = \lVert V_{\text{rel},i}\rVert \Big(1 - f_w\big(1 - \sqrt{|1 - C_{T,i}|}\big)\Big)\ e(\phi_i + \xi_i),
+\qquad \xi_i = -\tfrac12\,C_{T,i}\,\cos^2\gamma_i\,\sin\gamma_i .
+```
+
+With `rotor_mom_model: Bastankhah`, the magnitude uses $\sqrt{1 - C_T}$ and the deflection is $\xi = -0.3\,\frac{\gamma}{\cos\gamma}\big(1 - \sqrt{1 - C_T\cos\gamma}\big)$.
+
+#### D.5 Output map g
+
+`get_measure` (`simulator.py:366`) evaluates $g$ at the current state, after the substeps of a step. For turbine $i$:
+
+| Measure | $g$ |
+|---|---|
+| `power` | $P_i = \eta\,\omega_i\,G\,T_{g,i}\,(1 - s_i)(1 - s_i^-)$ |
+| `platform_tdx`, `platform_tdy` | $r_i - r_{0,i}$ |
+| `platform_tvx`, `platform_tvy` | $\dot r_i$ |
+| `rotor_speed`, `generator_speed` | $\omega_i$, $G\omega_i$ |
+| `wind_speed`, `wind_direction` | $\lVert V_{\text{inc},i}\rVert$, $270^\circ + \text{atan2}(V_{\text{inc},i,y}, V_{\text{inc},i,x})$ |
+| `hub_wind_speed` | $U - \sqrt{\sum_{k<i} \big(a_{ik}\cdot n_\infty\, e^{-\delta_{ik}^2/(2 b_{ik}^2)}\big)^2}$ (Gaussian profile at the hub point) |
+| `thrust`, `ct`, `cp`, `tsr` | $\lVert F^T_i\rVert$, $C_{T,i}$, $C_{P,i}$, $\lambda_i$ |
+| `platform_rdy` | $\vartheta_i$ |
+| `mooring_force_x/y` | $F^M_i$ |
+| `yaw`, `pitch`, `torque` | the applied inputs $\psi_i$, $\beta_i$, $T_{g,i}$ (direct feedthrough) |
+
+The power output uses two shutdown flags:
+- $s_i = \mathbb 1[V_{\text{inc},i,x} < 3\ \text{m/s}]$ is the shutdown flag;
+- $s_i^-$ is its value one substep earlier (the Simulink `Delay1`).
+
+These flags are the only discrete memory outside $x$; they only switch the power output.
+
+#### D.6 Axial-induction mode
+
+With `solver.model: axial_induction` the input is $u_i = (\psi_i, a_i)$, where $a_i$ is the axial induction factor ($a_i := 0$ when $V_{\text{inc},i,x} \le 3$ m/s). The other differences from `three_input`:
+- $\dot\omega_i = 0$: rotor speed is not a dynamic state.
+- $C_P$ and $C_T$ come from a yawed actuator disc (`act_disc_model`, `model.py:547`). For example, the Momentum model gives $C_T = 4a(\cos\gamma - a)$ and $C_P = 4a(\cos\gamma - a)^2$; Glauert and Vortex corrections are also available.
+- $P_i = \tfrac12 \rho A\, C_{P,i}\,\lVert V_{\text{rel},i}\rVert^3$.
+
+The platform and wake equations are unchanged.
+
+#### D.7 Baseline controller (closed loop)
+
+When pitch or torque is not commanded, it comes from the NREL 5MW baseline controller with the OC3-Hywind modifications (`controller.py`). This is a discrete-time system at the substep $\Delta$, run before each substep with the current rotor speed. Its state per turbine is $x_c = (\tilde\omega_g, \beta, T_g, I)$: filtered generator speed, pitch, torque and pitch integrator.
+
+```math
+\begin{aligned}
+\tilde\omega_g^+ &= (1-\alpha)\,G\omega + \alpha\,\tilde\omega_g, \qquad \alpha = e^{-\Delta\,\omega_c}, \\
+T_g^+ &= T_g + \text{sat}_{\pm \dot T_{\max}\Delta}\big(T^\ast(\tilde\omega_g^+, \beta) - T_g\big), \\
+e &= \tilde\omega_g^+ - \omega_\text{ref}, \qquad \kappa(\beta) = \frac{1}{1 + \beta/\beta_K}, \\
+I^+ &= \text{clip}\Big(I + e\,\Delta,\ \tfrac{\beta_{\min}}{\kappa K_i},\ \tfrac{\beta_{\max}}{\kappa K_i}\Big), \\
+\beta^+ &= \beta + \text{sat}_{\pm \dot\beta_{\max}\Delta}\Big(\text{clip}\big(\kappa\,(K_p e + K_i I^+),\ \beta_{\min}, \beta_{\max}\big) - \beta\Big).
+\end{aligned}
+```
+
+$T^\ast$ is the variable-speed torque schedule:
+- region 1: zero torque;
+- region 1½: linear;
+- region 2: $k\,\tilde\omega_g^2$;
+- region 2½: linear;
+- region 3: constant rated torque (OC3 variant), entered when $\tilde\omega_g \ge$ rated or $\beta \ge 1^\circ$.
+
+The result is capped at the maximum torque. Here $\beta$ is the pitch actually applied, so a user pitch override is fed back to the controller.
+
+The closed loop is a sampled-data system: the continuous plant $f$ is integrated over $\Delta$ with $u = (\psi, \beta^+, T_g^+)$ held, where any commanded channel replaces the controller's value. Yaw is always an external input.
+
+#### D.8 Parameters and quirks
+
+The FAST.Farm-tuning parameters and their values in the two profiles:
+
+| Symbol | Config key | `matlab` | `fastfarm` |
+|---|---|---|---|
+| $s_P$, $s_T$ | `turbine.cp_scale`, `ct_scale` | 1, 1 | 0.907, 0.967 |
+| $p_P$ | `turbine.yaw_power_exp` | 3 | 2.38 |
+| $p_T$ | `turbine.yaw_thrust_exp` | 0 | 3.20 |
+| $\tau_0$ | `turbine.shaft_tilt_deg` | 0° | 5° |
+| $K_\vartheta$, $h$ | `turbine.pitch_stiffness`, `hub_height` | none (no pitch), 90 m | 1.16e9 N m/rad, 90 m |
+| $b_x$, $b_y$ | `turbine.lin_damping_x`, `lin_damping_y` | 0, 0 | 35.2, 1.55e4 N s/m |
+| $s_d$, $s_a$ | `turbine.drag_scale`, `added_mass_scale` | 1, 1 | 1.12, 1 |
+| $f_d$ | `turbine.thrust_direction_factor` | 1 | 0.918 |
+| $c_0$, $c_1$ | `turbine.side_force_coeff`, `side_force_wake_coeff` | 0, 0 | 4.7e-4, 0.073 |
+| $\eta$ | `turbine.generator_efficiency` | 1 | 0.944 |
+| $a_\ell$ | `environment.lateral_advection` | 0 | 1.0 |
+| $f_w$ | `environment.init_wake_factor` | 1 | 0.764 |
+| $k_x$ | `environment.wake_exp_const` | 0.08 | 0.0134 |
+| $k_s$, $\varepsilon$ | `environment.gauss_std_slope`, `gauss_std_inter` | 0.0250, 0.396 | 0.0191, 0.251 |
+| superposition | `environment.wake_superposition` | freestream | local |
+
+The MATLAB quirks (`quirks:`; all on in `matlab`, only `nan_to_zero` on in `fastfarm`) change the equations above as follows:
+1. Upstream wake $i$ is sampled with $P_k$ points instead of $P_i$.
+2. The upstream index shifts by one when the turbine in front shut down at the previous sample.
+3. $V_{\text{inc},k}$ is clipped componentwise to $\ge 0$.
+4. $\dot V_\infty := 0$ in the wake equation.
+5. An extra damping $-c_\ell\,\dot r_i$ is added, with $c_\ell = 10^6$ N s/m.
+6. The lower limit of the overlap integral uses the upstream radius.
+7. NaN/Inf in wake samples, $\dot\omega$ and $\dot x$ are set to 0.
+
+#### D.9 Remarks for control and optimisation
+
+- **Size and structure.** $n_x = 5N + 4P$, and the wake dominates (339 states for 1x3). The wake of turbine $i$ depends only on turbine $i$ and on the free stream. Turbine $k$ depends on upstream wakes through $V_{\text{inc},k}$, so the Jacobian $\partial f/\partial x$ is block lower-triangular in the upstream order, plus the local platform–rotor–wake blocks.
+- **Inputs.**
+  - Yaw acts through $\gamma_i$ on $C_P$, $C_T$, the thrust direction and the wake deflection $\xi_i$.
+  - Pitch and torque act through $\lambda_i$ and $\dot\omega_i$.
+  - The wake reaches downstream turbines with an advection delay of about $\Delta x / U_p$.
+- **Non-smooth elements.** These matter for gradient-based methods:
+  - bilinear Cp/Ct tables;
+  - $|\cdot|$, $\max$ and $\text{sgn}$ in the rotor and wake terms;
+  - the wake-overlap switch $\delta \ge R + D_w/2$;
+  - the shutdown flags;
+  - the controller saturations and rate limits;
+  - `nan_to_zero`.
+- **Discretisation.** Inputs are held over each substep (ZOH) and the plant is integrated with RK4 (or `ode3` / Euler). One `step()` applies `dt_ctrl / dt` substeps.

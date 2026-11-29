@@ -15,4 +15,5 @@ outputs/
 # Kept locally, not published
 tests/
 tools/
-plan*.md
+
+README_private.md

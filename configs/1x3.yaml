@@ -13,9 +13,9 @@ farm:
     - [5.0, 0.0]
 
 solver:
-  model: three_input        # yaw + pitch + generator torque (Cp/Ct tables, rotor dynamics)
+  model: three_input        # 2 options: three_input (yaw + pitch + generator torque (Cp/Ct tables, rotor dynamics)) | axial_induction (yaw + axial induction)
   dt_ctrl: 5.0              # one step() = ffconnect DT_Low
-  dt: 1.0                   # internal integration step
+  dt: 1.0                   # internal integration step for solving PDEs
   t_max: 5000.0
   integrator: rk4
 
@@ -28,5 +28,5 @@ initial:
 # wind:
 #   inflow_file: D:/2_PhD_UBC/Code/DOFO-FOWF/dynamic_CaseCtrl/IW.dat
 
-# Parameter profile: "fastfarm" (default, tuned to FAST.Farm) or "matlab" (faithful port)
-profile: fastfarm
+# Hyperparameters profile
+profile: fastfarm           # 2 options: "fastfarm" (default, tuned to FAST.Farm) | "matlab" (faithful port)
