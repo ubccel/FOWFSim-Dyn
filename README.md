@@ -67,7 +67,7 @@ for k in range(sim.max_iter):
 sim.save_log("out.pkl")
 ```
 
-**Digital twin next to FAST.Farm** (`digital_twin_loop.py`):
+**Digital twin next to FAST.Farm** (`option2_as_digital_twin.py`):
 
 ```python
 twin.step()                                  # advance with the same commands as FAST.Farm
@@ -133,8 +133,8 @@ fowfsim_dyn/data/           NREL 5MW Cp/Ct tables, parameter profiles (original,
 fowfsim_dyn/validation/     FAST.Farm dataset, replay modes, metrics, parallel runner
 fowfsim_dyn/live/           live FAST.Farm + twin loop: case copies, yaw schedule, twin controller, stand-in plant
 configs/                    example YAML (matches DOFO 1x3.fstf), FAST.Farm dataset list
-run_standalone.py           example: one-line run, plots and flow snapshot
-digital_twin_loop.py        example: FAST.Farm (ffconnect) + twin loop (--fake to try without FAST.Farm)
+option1_standalone.py       example: one-line run, plots and flow snapshot
+option2_as_digital_twin.py  example: FAST.Farm (ffconnect) + twin loop (--fake to try without FAST.Farm)
 compare_fastfarm.py         example: replay one FAST.Farm run in both profiles
 ```
 

@@ -5,9 +5,9 @@ free and the other is synced to the FAST.Farm measurements. In ``twinctrl`` mode
 the synced twin's rollouts choose the yaw (see fowfsim_dyn/live/controller.py).
 
 With FAST.Farm (spawned through MPI):
-    mpiexec -n 1 python digital_twin_loop.py --mode twinctrl
+    mpiexec -n 1 python option2_as_digital_twin.py --mode twinctrl
 Without FAST.Farm (FOWFSim-Dyn plays the plant):
-    python digital_twin_loop.py --fake
+    python option2_as_digital_twin.py --fake
 
 FAST.Farm needs the ffconnect env's Library\\bin on PATH (activate the env first)."""
 from __future__ import annotations

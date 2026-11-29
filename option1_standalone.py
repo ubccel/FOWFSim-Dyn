@@ -1,6 +1,6 @@
 """Stand-alone FOWFSim-Dyn run: configure, run with one line, plot.
 
-    python run_standalone.py
+    python option1_standalone.py
 """
 import sys
 from pathlib import Path
