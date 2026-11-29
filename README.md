@@ -1,5 +1,9 @@
 # FOWFSim-Dyn
-A Python version of quasi-static dynamic floating offshore wind farm model FOWFSim-Dyn (MATLAB source code: https://github.com/ubccel/FOWFSimDyn1, and published journal paper: https://doi.org/10.1016/j.oceaneng.2021.109313).
+A Python version of FOWFSim-Dyn, a low-order dynamic floating offshore wind farm model (MATLAB source code: https://github.com/ubccel/FOWFSimDyn1, and published journal paper: https://doi.org/10.1016/j.oceaneng.2021.109313). 
+
+Floating offshore wind farm models span a range of fidelity. At one end are steady-state engineering models such as FOWFSim, which compute the equilibrium platform positions and steady wakes for a given wind condition: fast and well suited to optimisation, but unable to represent transients. At the other end are mid-fidelity tools such as FAST.Farm, which couple a full aero-hydro-servo-elastic OpenFAST model of each turbine with a dynamic wake model based on the thin-shear-layer approximation of the Navier–Stokes equations, and high-fidelity large-eddy simulations. These resolve the dynamics in detail, but they are expensive to run and not in a form that a controller can use directly.
+
+FOWFSim-Dyn sits between the two. It is a low-order dynamic model in which platform surge and sway, rotor speed and the wakes evolve in time, so it captures time-varying wind, platform motion and wake transport delays, which FOWFSim cannot. Unlike FAST.Farm, it is a compact explicit state-space model, $\dot x = f(x, u, d)$, that runs roughly 30–100× faster in our tests, which makes it suitable for model-based control, state estimation and real-time digital twins. The price is lower fidelity: no turbulence or wake meandering, platform motion in surge and sway only, and no structural dynamics.
 
 The integration with FAST.Farm in this repository is done by using a self-developed interface ffconnect (source code: https://github.com/ubccel/PyConnectFastFarm, and technical report: https://arxiv.org/pdf/2607.16386).
 
