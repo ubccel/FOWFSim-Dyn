@@ -33,6 +33,14 @@ The goal of this repository is to recreate the Python version of FOWFSim-Dyn whi
     - [D.7 Baseline controller (closed loop)](#d7-baseline-controller-closed-loop)
     - [D.8 Parameters and quirks](#d8-parameters-and-quirks)
     - [D.9 Remarks for control and optimisation](#d9-remarks-for-control-and-optimisation)
+  - [E. Comparison with FAST.Farm and FOWFSim](#e-comparison-with-fastfarm-and-fowfsim)
+    - [E.1 Simulation approach and wake dynamics](#e1-simulation-approach-and-wake-dynamics)
+    - [E.2 Wake phenomena](#e2-wake-phenomena)
+    - [E.3 Turbine system model and DOFs](#e3-turbine-system-model-and-dofs)
+    - [E.4 Mooring](#e4-mooring)
+    - [E.5 Hydrodynamics](#e5-hydrodynamics)
+    - [E.6 Other differences](#e6-other-differences)
+    - [E.7 FAST.Farm settings in the validation cases](#e7-fastfarm-settings-in-the-validation-cases)
 
 ---
 
@@ -148,7 +156,7 @@ compare_fastfarm.py         example: replay one FAST.Farm run in both profiles
 
 ## Appendix
 
-Technical details: conventions, the internal workflow, the FAST.Farm extensions and the model equations.
+Technical details: conventions, the internal workflow, the FAST.Farm extensions, the model equations, and a comparison with FAST.Farm and FOWFSim.
 
 ### A. Conventions and units
 
@@ -188,7 +196,7 @@ flowchart TD
 ```
 
 1. **Configuration.** `FOWFSimDyn(config, profile=..., **overrides)` goes through
-   `load_config`, which layers `profile < source < overrides` (`config.py:273`).
+   `load_config`, which layers `profile < source < overrides` (`config.py:277`).
    `from_fstf` additionally reads the layout, `DT_Low`, `TMax`, the InflowWind
    file and each turbine's initial conditions (`simulator.py:73`).
 2. **Initialisation.** `init()` (`simulator.py:142`) picks the starting wind
@@ -576,3 +584,99 @@ The MATLAB quirks (`quirks:`; all on in `original`, only `nan_to_zero` on in `tu
   - the rated-power cap $\min(a_i, a_{r,i})$ in the axial-induction model;
   - `nan_to_zero`.
 - **Discretisation.** Inputs are held over each substep (ZOH) and the plant is integrated with RK4 (or `ode3` / Euler). One `step()` applies `dt_ctrl / dt` substeps.
+
+### E. Comparison with FAST.Farm and FOWFSim
+
+The three models side by side. Each column describes:
+- **FAST.Farm**: what the tool can do (OpenFAST ≥ 3.5). The settings of the FAST.Farm cases used for validation (`DOFO-FOWF/dynamic_CaseCtrl`) are in [E.7](#e7-fastfarm-settings-in-the-validation-cases).
+- **FOWFSim-Dyn**: this repository, `tuned_ti` profile unless noted.
+- **FOWFSim**: the steady model in `DOFO-FOWF/static_simulation_interface.py`, i.e. FLORIS 4.6 (`gch_floating.yaml`) iterated with MoorPy 1.3. Where FLORIS or MoorPy offer more than this setup uses, the cell says so.
+
+All three use the NREL 5MW turbine on the OC4-DeepCwind semi-submersible.
+
+#### E.1 Simulation approach and wake dynamics
+
+| Aspect | FAST.Farm | FOWFSim-Dyn | FOWFSim (FLORIS + MoorPy) |
+|---|---|---|---|
+| Type of model | Mid-fidelity, time domain. One full OpenFAST (aero-hydro-servo-elastic) instance per turbine, coupled to a farm-level wake and ambient-wind solver (AWAE). | Low-order, time domain. One explicit state-space model $\dot x = f(x,u,d)$ for the whole farm; the wakes are PDEs discretised by the method of lines. | Steady state. No time, inertia or damping: one equilibrium per wind condition. |
+| Solution procedure | Farm step `DT_Low`; turbine inflow updated at `DT_High`; each OpenFAST instance sub-cycles at its own `DT` (about 0.01 s). Turbines run in parallel (OpenMP). | Fixed-step RK4 (or `ode3` / Euler), `dt` = 1 s, inside a control step `dt_ctrl` = `DT_Low`. Turbines handled upstream-first, so there is no algebraic loop. | Fixed-point loop: FLORIS → thrust → MoorPy equilibrium per turbine → new positions with 0.5 under-relaxation → FLORIS. Stops at 0.1 m position change or 20 iterations. |
+| Wake representation | Wake planes released from each rotor every `DT_Low` and carried downstream as passive tracers. Each plane holds the deficit on a 2-D grid (radial for `Mod_Wake=1` polar; Cartesian for 2 curl / 3 Cartesian). | One 1-D wake per turbine on a mesh of wake points at fixed distances behind the **current** platform position. States per point: centreline lateral offset, 2-D wake velocity, wake diameter. | Analytic wake evaluated where needed. No wake state. |
+| Wake transport delay | Yes. Planes move with the time- and space-filtered local wind (ambient + wake). | Yes. Advection at the free-stream speed relative to the platform, $U_p = V_{\infty,x} - \dot r_x$ (not the local wake speed). | No. A change upstream is felt everywhere downstream at once. |
+| Ambient wind | 3-D and time varying: LES precursor (`Mod_AmbWind=1`) or InflowWind (uniform, TurbSim / Mann / Bladed turbulence boxes, shear, veer). Low- and high-resolution grids. | One spatially uniform 2-D vector $V_\infty(t)$ (speed and direction may change in time). No shear, veer or turbulence. InflowWind `WindType` 1 and 2 only. | Steady, uniform in the horizontal. Power-law shear (0.12), TI 6 %, no veer. FLORIS also supports heterogeneous inflow (unused). |
+| Wake–rotor coupling | Wakes superposed onto the ambient field on the low/high-resolution grids; each turbine's AeroDyn sees the disturbed wind at blade nodes. | Rotor-disc average of each upstream Gaussian wake (overlap integral), combined over upstream turbines. | FLORIS sweep in upstream order on a 3×3 grid of rotor points; cubic-mean rotor-average velocity. |
+| Wind-direction change | Wake planes follow the filtered wind; turbines may become waked or unwaked in any order. | Wake centrelines are moved by the crosswind (`lateral_advection`). Wake axis and upstream order stay tied to the global $x$ axis. | FLORIS rotates the frame for each direction; any direction works. |
+
+#### E.2 Wake phenomena
+
+| Phenomenon | FAST.Farm | FOWFSim-Dyn | FOWFSim (FLORIS + MoorPy) |
+|---|---|---|---|
+| Velocity deficit | Thin-shear-layer approximation of the RANS equations with an eddy-viscosity closure, solved on each plane (axisymmetric in polar mode). The initial deficit comes from AeroDyn's radial induction distribution. | Momentum-based centreline wake velocity that relaxes towards the free stream; Gaussian radial profile used for rotor overlap. Initial deficit from momentum theory (Jiménez or Bastankhah), scaled by `init_wake_factor`. | Gaussian deficit (Bastankhah & Porté-Agel) with near-wake length from $\alpha$, $\beta$ (`gauss` model). |
+| Near wake | Near-wake correction (`C_NearWake`) for the pressure-driven expansion behind the rotor. | Not modelled explicitly; the fully expanded deficit is applied at the rotor and scaled by `init_wake_factor`. | Potential-core length from $\alpha$, $\beta$ and ambient TI. |
+| Wake expansion | Result of the eddy viscosity: ambient-turbulence term (`k_vAmb`) plus shear-layer term (`k_vShr`). Depends on the local turbulence. | Linear diameter growth at a constant rate $k_t = k_x U_\text{ref}$, and Gaussian width $b = k_s\,\Delta x + \varepsilon D_r$. Independent of TI. | Linear Gaussian-width growth $k^\ast = k_a\,\text{TI} + k_b$, with the local (ambient + added) TI. |
+| Wake recovery / mixing | Eddy-viscosity diffusion of the deficit. | Relaxation term $\tfrac{2k_t}{D}(V_\infty - \dot r - \hat V)$ in the wake equation. | Follows from the expansion law (momentum-conserving Gaussian). |
+| Wake-added turbulence | Recent OpenFAST releases add small-scale turbulence to the wake (`Mod_WAT`). Turbulence in the ambient field drives the eddy viscosity. | No. | Crespo–Hernández added TI, which speeds up downstream wake expansion. |
+| Yaw deflection | Polar: empirical horizontal offset correction (`C_HWkDfl_O/OY/x/xY`). Curl: counter-rotating vortex pair deforms and deflects the wake. | Initial skew angle of the wake velocity (Jiménez $\xi = -\tfrac12 C_T \cos^2\gamma \sin\gamma$ or Bastankhah), carried downstream by the lateral velocity state. | Gaussian deflection (Bastankhah & Porté-Agel) with GCH: secondary steering, yaw-added recovery and transverse velocities all on. |
+| Curled wake / secondary steering | Yes with `Mod_Wake=2` (curl, optional swirl). | No. | Approximated by GCH (secondary steering on). |
+| Deflection by platform motion | Planes are released at the instantaneous rotor position and orientation (all 6 platform DOFs, tower and blade motion). | The wake origin moves with the platform in surge and sway; the platform velocity enters the relative wind, $C_T$ and the wake velocity ($-\ddot r$ term). | Only through the steady offset positions. No motion. |
+| Vertical effects (tilt, shear) | 3-D: shear, ground and tilted rotors are represented on the grid. | None: horizontal hub-height plane. Tilt (5° shaft + quasi-static platform pitch) only reduces rotor-normal wind and thrust. | 3-D velocity on the rotor grid with shear. Tilt from `floating_tilt_table` (a function of wind speed) corrects $C_T$/$C_P$; no vertical deflection with `gauss`. |
+| Wake meandering | Yes. Plane centres move with the ambient wind, spatially filtered over the wake (`Mod_Meander`, `C_Meander`) and low-pass filtered in time (`f_c`). | No. | No (steady). |
+| Superposition | Root sum of squares of the axial deficits of overlapping wakes. | Root sum of squares of rotor-averaged deficits; each deficit taken relative to its own turbine's inflow (`wake_superposition: local`; `original` uses free stream). | Sum of squares, free-stream (`sosfs`). |
+| Partial waking | Resolved at blade nodes. | 10-point overlap integral of the Gaussian over the rotor disc. | 3×3 rotor grid points, cubic mean. |
+
+#### E.3 Turbine system model and DOFs
+
+| Aspect | FAST.Farm | FOWFSim-Dyn | FOWFSim (FLORIS + MoorPy) |
+|---|---|---|---|
+| Platform DOFs | 6 rigid-body DOFs: surge, sway, heave, roll, pitch, yaw. | Surge and sway (dynamic). Pitch quasi-static, $\vartheta = hT/K_\vartheta$. Platform yaw is an optional input that only rotates the fairleads. No heave or roll. | Static surge and sway offsets. MoorPy solves the 6-DOF body equilibrium, but only $x$, $y$ go back to FLORIS; pitch is discarded and heave/yaw are not used. |
+| Structural flexibility | ElastoDyn: 2 fore-aft + 2 side-side tower modes, 2 flap + 1 edge mode per blade, drivetrain torsion (BeamDyn optional for blades). | Rigid. | Rigid. |
+| Rotor speed / drivetrain | Generator DOF plus drivetrain torsion. | One rigid rotor-speed state, $J\dot\omega = Q_\text{aero} - G T_g$ (`three_input`). Frozen in `axial_induction`. | Not modelled; steady power curve. |
+| Nacelle yaw | Yaw DOF with ServoDyn yaw actuator (spring-damper, rate). | Direct input, no actuator dynamics. | Static yaw angle. |
+| Rotor aerodynamics | AeroDyn v15: BEM with tip/hub loss, skewed-wake correction, unsteady airfoil (Beddoes–Leishman); dynamic BEM and free-vortex wake (OLAF) optional; tower shadow and tower drag. | `three_input`: NREL 5MW $C_P(\lambda,\beta)$, $C_T(\lambda,\beta)$ tables with fitted yaw-loss exponents and tilt loss. `axial_induction`: yawed actuator disc $C_P(a,\gamma)$, $C_T(a,\gamma)$. | Power and $C_T$ tables against wind speed (`nrel_5MW_floating`); cosine-loss exponent 1.88 for yaw and tilt (`mixed` operation model). |
+| Rotor loads on the platform | All 6 force and moment components from blades, tower and nacelle. | Horizontal thrust (direction between rotor axis and relative wind, `thrust_direction_factor`) plus an empirical side force. Pitch moment only via quasi-static $\vartheta$. | Horizontal thrust plus pitch moment $F_x \cdot 90$ m, applied to the MoorPy body. No roll moment or vertical force. |
+| Control | ServoDyn with a Bladed-style DLL (e.g. DISCON, ROSCO) per turbine, plus an optional farm super controller. Yaw, pitch, torque. | Built-in NREL 5MW baseline controller (OC3-Hywind variant) for pitch and torque; yaw external. Inputs yaw / pitch / torque, or yaw / axial induction. | Yaw angle only. Power set points and derating exist in FLORIS but are not used. |
+
+#### E.4 Mooring
+
+| Aspect | FAST.Farm | FOWFSim-Dyn | FOWFSim (FLORIS + MoorPy) |
+|---|---|---|---|
+| Model | MoorDyn: dynamic lumped-mass lines with axial stiffness and damping, line inertia, added mass, drag and seabed contact. MAP++ (quasi-static) and FEAMooring (FE) as alternatives. | Quasi-static elastic catenary with seabed friction (own solver, `mooring.py`). Horizontal tension tabulated against fairlead–anchor distance and interpolated with a spline. Nonlinear, not linearised. | MoorPy quasi-static multi-segment catenary (20 segments per line), solved together with the body equilibrium. |
+| Forces used | Full 3-D line tensions on the platform (forces and moments). | Horizontal force only; the vertical tension is not used. | 6-DOF line forces in the equilibrium; only the resulting surge/sway offset is used. |
+| Lines | OC4 semi: 3 catenary chains. | 3 lines at 60°, 180°, 300°; fairleads rotate with platform yaw if set. | 3 chain lines (76.6 mm) at 60°, 180°, 300°, anchors fixed in the global frame. One body model reused for every turbine. |
+| Line dynamics and drag | Yes (MoorDyn). | No. | No. |
+| Shared moorings | Yes, farm-level MoorDyn (`Mod_SharedMooring`). | No. | No (MoorPy supports multi-body systems; unused). |
+
+#### E.5 Hydrodynamics
+
+| Aspect | FAST.Farm | FOWFSim-Dyn | FOWFSim (FLORIS + MoorPy) |
+|---|---|---|---|
+| Platform hydrodynamics | HydroDyn: linear potential flow from WAMIT (hydrostatics, infinite-frequency added mass, radiation memory by convolution or state space, wave excitation), plus Morison strip theory for viscous drag. | Constant added mass $m_a = \tfrac{\pi}{4} C_a \rho_w \sum L D^2$, quadratic drag from the OC4 cylinders, and fitted linear damping $b_x$, $b_y$. No radiation memory. | Hydrostatics only (MoorPy body: buoyancy at the metacentre, waterplane-area heave stiffness). No added mass or damping (not needed for a steady solve). |
+| Hydrostatic restoring | 6-DOF hydrostatic stiffness. | None (no heave, roll or pitch states); a fitted lumped pitch stiffness $K_\vartheta$ for the quasi-static pitch. | Yes, in the MoorPy equilibrium. |
+| Waves | Regular, JONSWAP / Pierson–Moskowitz, white noise, user-defined, external; wave stretching. Farm-consistent wave phases (`Mod_WaveField=2`). | None. | None. |
+| Current | Sub-surface, near-surface and depth-independent profiles. | None (drag uses the absolute platform velocity). | None (MoorPy current not set). |
+| Second-order wave loads | Mean drift, Newman slow drift, full difference- and sum-frequency QTFs. | None. | None. |
+
+#### E.6 Other differences
+
+| Aspect | FAST.Farm | FOWFSim-Dyn | FOWFSim (FLORIS + MoorPy) |
+|---|---|---|---|
+| Implementation | Fortran, compiled, OpenMP over turbines. | Python / NumPy. | Python on FLORIS and MoorPy. |
+| Cost | Reference. | About 30–100× faster than FAST.Farm (live tests). | One fixed-point solve (up to about 20 FLORIS + MoorPy calls) per wind condition. |
+| State size | Very large (structural DOFs, module states, wake planes on grids). | $n_x = 5N + 4P$ (339 for 1x3). | None. |
+| Calibration | Physics-based, with default calibrated wake parameters. | Fitted to 12 FAST.Farm runs (`tuned_ti`, `tuned_ai`), validated on 20 held-out runs. | FLORIS GCH default parameters. |
+| Typical use | Verification, loads, detailed farm studies. | Model-based control, state estimation, digital twin next to FAST.Farm. | Set-point optimisation; cost oracle in DOFO. |
+| Main outputs | Loads and motions of every component, power, wake planes, disturbed wind field. | Power, platform position and velocity, rotor speed, thrust, $C_P$/$C_T$, mooring force, wake states. | Steady power, steady offsets, hub-height flow field. |
+
+#### E.7 FAST.Farm settings in the validation cases
+
+The FAST.Farm runs that FOWFSim-Dyn is tuned and validated against (`DOFO-FOWF/dynamic_CaseCtrl`, e.g. `1x3.fstf`) use only part of what FAST.Farm can do. In particular they have no ambient turbulence and still water, which is why a model without turbulence or waves can match them closely.
+
+| Setting | Value |
+|---|---|
+| Wake model | `Mod_Wake=1` (polar), default calibration parameters, `f_c` = 0.17 Hz, 40 planes |
+| Time steps | `DT_Low` = 5 s, `DT_High` = 0.5 s, OpenFAST `DT` = 0.0125 s |
+| Ambient wind | `Mod_AmbWind=2`, one InflowWind, `WindType=2` (uniform, time-varying speed and direction, no turbulence) |
+| Structure | ElastoDyn, all DOFs on (6 platform, tower, blades, drivetrain, generator, yaw) |
+| Aerodynamics | AeroDyn v15, BEM with Pitt/Peters skew, Beddoes–Leishman unsteady airfoil, tower potential flow and drag |
+| Control | ServoDyn pitch, torque and yaw from a Bladed-style DLL (`DISCON_OC3Hywind_...`), super controller on (`UseSC`) |
+| Hydrodynamics | HydroDyn `PotMod=1` (WAMIT) with Morison members; 2nd-order QTFs enabled, but `WaveMod=0` (still water) and `CurrMod=0` (no current) |
+| Mooring | MoorDyn, no shared mooring (`Mod_SharedMooring=0`) |
