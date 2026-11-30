@@ -586,7 +586,7 @@ The MATLAB quirks (`quirks:`; all on in `original`, only `nan_to_zero` on in `tu
 
 ### E. Comparison with FAST.Farm and FOWFSim
 
-The FAST.Farm column shows what the tool can do; the settings of the validation cases are in [E.6](#e6-fastfarm-settings-in-the-validation-cases). FOWFSim is the FLORIS + MoorPy model in `DOFO-FOWF/static_simulation_interface.py`. All three use the NREL 5MW turbine on the OC4 semi-submersible.
+This section shows the comparison among three floating offshore wind farm models, with increasing fidelity: FOWFSim (static), FOWFSim-Dyn (quasi-static), and FAST.Farm (dynamic). Descriptions below are kept simple deliberately for easier understanding.
 
 #### E.1 Overview
 
@@ -594,12 +594,11 @@ The FAST.Farm column shows what the tool can do; the settings of the validation 
 |---|---|---|---|
 | Model type | Dynamic, mid-fidelity | Dynamic, low-order state space $\dot x = f(x,u,d)$ | Static (steady state) |
 | Turbine model | Full OpenFAST per turbine | Platform surge/sway + rotor speed | Lookup tables + mooring equilibrium |
-| Wake model | Navier–Stokes (thin-shear-layer) on wake planes | 1-D advection PDE per wake | Analytic Gaussian (GCH) |
+| Wake model | Simplified Navier–Stokes | 1-D advection PDE | Analytic Gaussian (GCH) |
 | Wake transport delay | Yes | Yes | No |
-| Ambient wind | 3-D, turbulent, time-varying | Uniform, time-varying speed and direction | Uniform, steady, with shear |
-| Speed | Reference | About 30–100× faster | One steady solve per wind condition |
+| Ambient wind | 3-D, turbulent, time-varying | Uniform, time-varying | Uniform, steady |
+| Speed | Slow | Middle | Fast |
 | Calibration | Physics-based defaults | Tuned to FAST.Farm | FLORIS defaults |
-| Typical use | Verification, loads | Model-based control, estimation, digital twin | Set-point optimisation |
 
 #### E.2 Wake phenomena
 
@@ -613,19 +612,18 @@ The FAST.Farm column shows what the tool can do; the settings of the validation 
 | Secondary steering / curl | Yes (curl option) | No | Yes (GCH) |
 | Wake follows platform motion | Yes (all 6 DOFs) | Yes (surge and sway) | No (static offset only) |
 | Wake meandering | Yes | No | No |
-| Vertical effects (shear, tilt) | Yes (3-D) | No (2-D) | Partly (shear only) |
-| Superposition | Root sum of squares | Root sum of squares | Sum of squares |
+| Vertical effects (shear, tilt) | Yes (3-D) | No (2-D) | No (2-D) |
 
 #### E.3 Turbine model
 
 | Aspect | FAST.Farm | FOWFSim-Dyn | FOWFSim |
 |---|---|---|---|
-| Platform DOFs | 6 | 2: surge, sway (pitch quasi-static) | 2, static: surge, sway |
+| Platform DOFs | 6 | 3 (surge, sway, quasi-static pitch) | 2 (static surge, sway) |
 | Flexible tower and blades | Yes | No | No |
-| Rotor-speed dynamics | Yes | Yes (not in axial-induction mode) | No |
+| Rotor-speed dynamics | Yes | Yes | No |
 | Rotor aerodynamics | BEM | $C_P$/$C_T$ tables or actuator disc | Power/$C_T$ tables |
 | Control inputs | Yaw, pitch, torque | Yaw, pitch, torque (or yaw, axial induction) | Yaw |
-| Turbine controller | External DLL (DISCON / ROSCO) + farm super controller | Built-in NREL 5MW baseline | None |
+| Turbine controller | NREL 5MW baseline (External DLL) | NREL 5MW baseline (Recreated) | None |
 
 #### E.4 Mooring
 
@@ -633,7 +631,6 @@ The FAST.Farm column shows what the tool can do; the settings of the validation 
 |---|---|---|---|
 | Model | Dynamic lumped mass (MoorDyn) | Quasi-static catenary (lookup table) | Quasi-static catenary (MoorPy) |
 | Line dynamics | Yes | No | No |
-| Shared moorings | Yes | No | No |
 
 #### E.5 Hydrodynamics
 
@@ -643,16 +640,3 @@ The FAST.Farm column shows what the tool can do; the settings of the validation 
 | Waves | Yes | No | No |
 | Current | Yes | No | No |
 | Second-order wave loads | Yes | No | No |
-
-#### E.6 FAST.Farm settings in the validation cases
-
-The FAST.Farm runs used for tuning and validation (`DOFO-FOWF/dynamic_CaseCtrl`) have no turbulence and still water, which is why FOWFSim-Dyn can match them closely.
-
-| Setting | Value |
-|---|---|
-| Wake model | Polar (Navier–Stokes) |
-| Ambient wind | Uniform, time-varying, no turbulence |
-| Turbine | All structural DOFs on, BEM |
-| Hydrodynamics | Potential flow, still water, no current |
-| Mooring | MoorDyn |
-| Control | DISCON DLL + super controller |
